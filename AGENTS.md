@@ -11,7 +11,7 @@ public Go repositories (the list is `repos.yml`). Two things live here:
 
 1. **Reusable workflows** (`on: workflow_call`) that callers pin by the
    full commit SHA of the latest `vX.Y.Z` tag, with the tag as a comment
-   (`@<sha> # v0.0.0`) so dependabot bumps it:
+   (`@<sha> # v0.0.0`) so Renovate bumps it:
    - `.github/workflows/go-ci.yml` — Pre-commit, Detect changed files,
      Build and test (OS matrix), Fuzz. Output `code`.
    - `.github/workflows/go-release.yml` — GoReleaser, keyless cosign over
@@ -51,8 +51,8 @@ module path element). Go 1.27 (the latest patch, like every governed repo), gofu
 
 **Releases are signed annotated tags** (`git tag -s vX.Y.Z`), cut from a
 green `main`; there is no GitHub release or artifact. A tag is what callers
-pin, so tag after any change callers should pick up, and dependabot opens the
-bump in every caller.
+pin, so tag after any change callers should pick up, and Renovate opens the
+bump in every caller (one PR per repository: the `blairham-github` group).
 
 ## Quick Reference
 
@@ -68,16 +68,29 @@ make test
 
 Synced files (`internal/baseline/render.go` `Files`): `.golangci.yml`,
 `.editorconfig`, `.pre-commit-config.yaml`, `.yamllint.yml`, `.gitleaks.toml`,
-`.github/dependabot.yml`, `.github/CODEOWNERS`,
+`.github/renovate.json5`, `.github/CODEOWNERS`,
 `.github/workflows/scorecard.yml`, `.github/workflows/codeql.yml`.
 Templates use `[% %]` delimiters so `${{ }}` in workflows passes through.
 
-**Derived values are not overrides.** The module path, Dockerfile presence
-(docker ecosystem; `golang` vs `docker/library/golang` from its `FROM`),
+**Derived values are not overrides.** The module path,
 `charts/*/Chart.yaml` (Helm template excludes), `config/crd/` (controller-gen
-output excluded from yamllint) and dependabot groups (from go.mod's direct
-requires, table in `baseline/dependabot-groups.yml`) all come from the
+output excluded from yamllint) and Renovate's gomod groups (from go.mod's
+direct requires, table in `baseline/update-groups.yml`) all come from the
 repository's tree.
+
+**Dependency updates are Renovate's.** `renovate/default.json5` is the preset
+every repository extends (`github>blairham/.github//renovate/default.json5`,
+unpinned): monthly schedule, `build(deps):` titles, `gomodTidy`, OSV security
+PRs outside the schedule, the `codeql-action` and `blairham-github` groups, and
+the Go toolchain rules (minors off; patches of the go directive,
+`.tool-versions` and the golang image as one `go toolchain` PR). A preset
+change reaches every repository on Renovate's next run with no re-sync, so
+treat it as a change to all of them. The rendered `.github/renovate.json5`
+holds only the derived groups and `renovate.docker-ignore` overrides. drift
+fails a repository that still has `.github/dependabot.yml`. Validate a preset
+change with `npx --package renovate -- renovate-config-validator` (it catches
+unknown options, not bad values) and a `--platform=local --dry-run=full` run
+on a copy of a repository, which shows the branches it would open.
 
 **An override** is an entry in `overrides/<repo>.yml`:
 
@@ -94,9 +107,8 @@ Knobs are a closed set defined in `internal/baseline/knobs.go`
 (`go run ./cmd/baseline knobs` lists them); add one there, typed and narrow
 and with a test, rather than reaching for a free-form patch. List-valued
 knobs whose items differ in purpose (`golangci.exclusions`,
-`dependabot.docker-ignore`) carry a `reason` per item, rendered as a comment
-beside it. A knob that would render to nothing for a repository (a docker
-ignore without a Dockerfile, a pending or disabled name the baseline does not
+`renovate.docker-ignore`) carry a `reason` per item, rendered as a comment
+beside it. A knob that would render to nothing for a repository (a pending or disabled name the baseline does not
 have) is refused. Every
 departure must be approved by Blair before it is encoded — a new override is a
 decision, not a fix.
