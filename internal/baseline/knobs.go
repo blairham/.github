@@ -49,8 +49,9 @@ type Knobs struct {
 	// MisspellIgnore are words misspell (the hook and golangci-lint's)
 	// accepts as written.
 	MisspellIgnore []string
-	// DependabotDockerIgnore are extra ignores on the docker ecosystem.
-	DependabotDockerIgnore []DockerIgnore
+	// RenovateDockerIgnore are update types Renovate must not propose for a
+	// docker image, wherever it is referenced (Dockerfile, workflow services).
+	RenovateDockerIgnore []DockerIgnore
 	// GolangciConcurrency is .golangci.yml's run.concurrency.
 	GolangciConcurrency int
 	// PreCommitGolangciLint keeps the golangci-lint hooks in
@@ -80,11 +81,12 @@ type Exclusion struct {
 	Linters    []string `yaml:"linters"`
 }
 
-// DockerIgnore is one dependabot docker-ecosystem ignore, with its reason.
+// DockerIgnore is one Renovate docker ignore, with its reason. Package is a
+// Renovate matchPackageNames entry: an exact name, a glob or a /regex/.
 type DockerIgnore struct {
-	DependencyName string   `yaml:"dependency-name"`
-	Reason         string   `yaml:"reason"`
-	UpdateTypes    []string `yaml:"update-types"`
+	Package     string   `yaml:"package"`
+	Reason      string   `yaml:"reason"`
+	UpdateTypes []string `yaml:"update-types"`
 }
 
 // DefaultKnobs is the baseline.
@@ -121,9 +123,10 @@ var (
 	gosecRule   = regexp.MustCompile(`^G\d{3}$`)
 	linterName  = regexp.MustCompile(`^[a-z0-9]+$`)
 	updateTypes = map[string]bool{
-		"version-update:semver-major": true,
-		"version-update:semver-minor": true,
-		"version-update:semver-patch": true,
+		"major":  true,
+		"minor":  true,
+		"patch":  true,
+		"digest": true,
 	}
 )
 
@@ -361,24 +364,24 @@ var knobSpecs = map[string]knobSpec{
 			return strict(v, &k.PreCommitGoVulncheck)
 		},
 	},
-	"dependabot.docker-ignore": {
-		doc: "extra docker-ecosystem ignores: [{dependency-name, update-types, reason}]",
+	"renovate.docker-ignore": {
+		doc: "docker image updates Renovate must not propose: [{package, update-types (major|minor|patch|digest), reason}]",
 		apply: func(k *Knobs, v *yaml.Node) error {
 			var l []DockerIgnore
 			if err := strict(v, &l); err != nil {
 				return err
 			}
 			for i, d := range l {
-				if d.DependencyName == "" || strings.TrimSpace(d.Reason) == "" || len(d.UpdateTypes) == 0 {
-					return fmt.Errorf("dependabot.docker-ignore[%d]: needs dependency-name, update-types and reason", i)
+				if d.Package == "" || strings.TrimSpace(d.Reason) == "" || len(d.UpdateTypes) == 0 {
+					return fmt.Errorf("renovate.docker-ignore[%d]: needs package, update-types and reason", i)
 				}
 				for _, u := range d.UpdateTypes {
 					if !updateTypes[u] {
-						return fmt.Errorf("dependabot.docker-ignore[%d]: unknown update type %q", i, u)
+						return fmt.Errorf("renovate.docker-ignore[%d]: unknown update type %q", i, u)
 					}
 				}
 			}
-			k.DependabotDockerIgnore = l
+			k.RenovateDockerIgnore = l
 			return nil
 		},
 	},

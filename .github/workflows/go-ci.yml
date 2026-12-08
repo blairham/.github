@@ -9,8 +9,8 @@ name: Go CI
 #       name: CI
 #       uses: blairham/.github/.github/workflows/go-ci.yml@<sha of the latest tag> # vX.Y.Z
 #
-# The `# vX.Y.Z` comment is what lets dependabot's github-actions updater
-# move the pin when blairham/.github is tagged; the drift check treats any
+# Renovate moves the SHA and the `# vX.Y.Z` comment together when
+# blairham/.github is tagged; the drift check treats any
 # pin but the latest tag's commit, with that tag in the comment, as drift.
 #
 # Its checks report as `CI / Pre-commit`, `CI / Detect changed files`,
