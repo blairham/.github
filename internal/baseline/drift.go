@@ -69,8 +69,8 @@ const (
 )
 
 var (
-	// The pin and its `# vX.Y.Z` comment: dependabot bumps a SHA pin only
-	// when the comment names the tag it resolves to.
+	// The pin and its `# vX.Y.Z` comment: Renovate moves the comment with the
+	// SHA, and a reader sees which tag the SHA is.
 	goCIRef = regexp.MustCompile(
 		`uses:\s*blairham/\.github/\.github/workflows/go-ci\.yml@([0-9a-f]{40})(?:[ \t]+#[ \t]*(\S+))?`,
 	)
@@ -103,7 +103,7 @@ type Pin struct {
 
 // CheckRepo compares one repository's tree with the rendered baseline. A
 // reusable-workflow pin is in sync only at pin.SHA with a `# pin.Tag`
-// comment; an older pin is drift, which dependabot's bump resolves.
+// comment; an older pin is drift, which Renovate's bump resolves.
 func CheckRepo(root, repo string, src Source, groups []Group, t Targets) *RepoResult {
 	r := &RepoResult{Repo: repo}
 	if gs, ok := src.(*GitHubSource); ok {
@@ -184,6 +184,7 @@ func structuralChecks(src Source, knobs *Knobs, t Targets) []Check {
 		pinCheck("ci.yml calls go-ci.yml", read(".github/workflows/ci.yml"), goCIRef, t.Pin),
 		pinCheck("release.yml calls go-release.yml", read(".github/workflows/release.yml"), goReleaseRef, t.Pin),
 		strayReleaseCheck(src, read),
+		noDependabotCheck(src),
 		optionalChangesCheck(src, read, t.Pin),
 	}
 
@@ -199,6 +200,22 @@ func structuralChecks(src Source, knobs *Knobs, t Targets) []Check {
 		Name: "CHANGELOG.md drives release notes", OK: hasChangelog,
 		Detail: map[bool]string{true: "present", false: "missing"}[hasChangelog],
 	})
+}
+
+// noDependabotCheck: Renovate owns dependency updates. A dependabot.yml left
+// behind opens a second PR for every bump Renovate already proposes.
+func noDependabotCheck(src Source) Check {
+	const name = "no .github/dependabot.yml (Renovate owns updates)"
+	for _, p := range []string{".github/dependabot.yml", ".github/dependabot.yaml"} {
+		_, err := src.ReadFile(p)
+		switch {
+		case err == nil:
+			return Check{Name: name, Detail: p + " present"}
+		case !errors.Is(err, fs.ErrNotExist):
+			return Check{Name: name, Detail: err.Error()}
+		}
+	}
+	return Check{Name: name, OK: true, Detail: "absent"}
 }
 
 // strayReleaseCheck: the release workflow is always release.yml; another
@@ -269,7 +286,7 @@ func pinCheck(name, content string, re *regexp.Regexp, pin Pin) Check {
 	case sha != pin.SHA:
 		return Check{Name: name, Detail: at + "; latest is " + short(pin.SHA) + " # " + pin.Tag}
 	case comment != pin.Tag:
-		return Check{Name: name, Detail: at + "; the comment must be `# " + pin.Tag + "` for dependabot to bump it"}
+		return Check{Name: name, Detail: at + "; the comment must be `# " + pin.Tag + "`"}
 	}
 	return Check{Name: name, OK: true, Detail: at}
 }

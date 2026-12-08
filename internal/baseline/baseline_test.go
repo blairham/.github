@@ -166,15 +166,19 @@ func renderFor(t *testing.T, src memSource, overrides string) map[string][]byte 
 func TestRenderDerivesFacts(t *testing.T) {
 	t.Parallel()
 	plain := renderFor(t, memSource{"go.mod": testGoMod}, "overrides: []\n")
-	dep := string(plain[".github/dependabot.yml"])
-	if !strings.Contains(dep, "aws-sdk:") {
-		t.Error("a direct aws-sdk-go-v2 require did not produce the aws-sdk group")
+	ren := string(plain[".github/renovate.json5"])
+	if !strings.Contains(ren, `groupName: "aws-sdk"`) ||
+		!strings.Contains(ren, `matchPackageNames: ["/^github\\.com/aws/aws-sdk-go-v2.*$/"]`) {
+		t.Errorf("a direct aws-sdk-go-v2 require did not produce the aws-sdk group:\n%s", ren)
 	}
-	if strings.Contains(dep, "kubernetes:") {
+	if strings.Contains(ren, `"kubernetes"`) {
 		t.Error("an indirect k8s.io require produced the kubernetes group")
 	}
-	if strings.Contains(dep, "package-ecosystem: docker") {
-		t.Error("docker ecosystem without a Dockerfile")
+	if !strings.Contains(ren, `extends: ["github>blairham/.github//renovate/default.json5"]`) {
+		t.Errorf("renovate.json5 does not extend the shared preset:\n%s", ren)
+	}
+	if _, ok := plain[".github/dependabot.yml"]; ok {
+		t.Error("the baseline still renders dependabot.yml")
 	}
 	if !strings.Contains(string(plain[".golangci.yml"]), "- github.com/blairham/example") {
 		t.Error("module path not templated into goimports local-prefixes")
@@ -189,11 +193,6 @@ func TestRenderDerivesFacts(t *testing.T) {
 		"charts/x/Chart.yaml":  "name: x\n",
 		"config/crd/bases/a.y": "",
 	}, "overrides: []\n")
-	dep = string(withImage[".github/dependabot.yml"])
-	if !strings.Contains(dep, "package-ecosystem: docker") ||
-		!strings.Contains(dep, "dependency-name: docker/library/golang") {
-		t.Errorf("Dockerfile did not produce the docker ecosystem with the mirror name:\n%s", dep)
-	}
 	pc := string(withImage[".pre-commit-config.yaml"])
 	if !strings.Contains(pc, "exclude: ^(charts/[^/]+/templates/|config/)") {
 		t.Errorf("charts + config/crd did not produce the yamllint exclude:\n%s", pc)
@@ -300,6 +299,7 @@ func TestStructuralChecks(t *testing.T) {
 		".tool-versions":                   "golang 1.26.6\n",
 		".github/workflows/ci.yml":         "jobs: {}\n",
 		".github/workflows/goreleaser.yml": "uses: goreleaser/goreleaser-action@x\n",
+		".github/dependabot.yml":           "version: 2\n",
 	}
 	failed := 0
 	for _, c := range structuralChecks(bad, &knobs, Targets{Pin: pin, Go: "1.26.8"}) {
@@ -307,9 +307,9 @@ func TestStructuralChecks(t *testing.T) {
 			failed++
 		}
 	}
-	// go.mod and .tool-versions agree (both 1.26.6), so 6 of the 7 fail.
-	if failed != 6 {
-		t.Errorf("bad tree failed %d checks, want 6", failed)
+	// go.mod and .tool-versions agree (both 1.26.6), so 7 of the 8 fail.
+	if failed != 7 {
+		t.Errorf("bad tree failed %d checks, want 7", failed)
 	}
 }
 
@@ -362,8 +362,8 @@ func TestNewKnobsRefuseBadValues(t *testing.T) {
 		"concurrency zero":          "  - knob: golangci.concurrency\n    reason: r\n    value: 0\n",
 		"timeout not a duration":    "  - knob: golangci.timeout\n    reason: r\n    value: soon\n",
 		"misspell two words":        "  - knob: misspell.ignore\n    reason: r\n    value: [\"a,b\"]\n",
-		"docker ignore no reason":   "  - knob: dependabot.docker-ignore\n    reason: r\n    value: [{dependency-name: x, update-types: [version-update:semver-major]}]\n",
-		"docker ignore bad type":    "  - knob: dependabot.docker-ignore\n    reason: r\n    value: [{dependency-name: x, update-types: [major], reason: r}]\n",
+		"docker ignore no reason":   "  - knob: renovate.docker-ignore\n    reason: r\n    value: [{package: x, update-types: [major]}]\n",
+		"docker ignore bad type":    "  - knob: renovate.docker-ignore\n    reason: r\n    value: [{package: x, update-types: [version-update:semver-major], reason: r}]\n",
 	} {
 		ovs, err := ParseOverrides([]byte("overrides:\n" + doc))
 		if err == nil {
@@ -394,9 +394,6 @@ func TestRenderRefusesKnobsWithNoEffect(t *testing.T) {
 		},
 		"formatter not in the baseline":    func(k *Knobs) { k.GolangciFormattersPending = []string{"nosuch"} },
 		"extra linter already in baseline": func(k *Knobs) { k.GolangciLintersExtra = []ExtraLinter{{Name: "funlen"}} },
-		"docker ignore without a Dockerfile": func(k *Knobs) {
-			k.DependabotDockerIgnore = []DockerIgnore{{DependencyName: "x", UpdateTypes: []string{"version-update:semver-major"}, Reason: "r"}}
-		},
 	} {
 		f := facts
 		f.Knobs = DefaultKnobs()
@@ -471,7 +468,6 @@ func TestRenderedFilesSurviveWhitespaceFixers(t *testing.T) {
 	// A tree with everything a knob can depend on, so every override renders.
 	src := memSource{
 		"go.mod":              testGoMod,
-		"Dockerfile":          "FROM golang:1.26 AS build\n",
 		"charts/x/Chart.yaml": "name: x\n",
 		"config/crd/a.yaml":   "",
 	}
@@ -726,6 +722,29 @@ func TestReportSplitsStagedFromPermanent(t *testing.T) {
 	} {
 		if !strings.Contains(r, want) {
 			t.Errorf("report lacks %q:\n%s", want, r)
+		}
+	}
+}
+
+func TestRenderDockerIgnore(t *testing.T) {
+	t.Parallel()
+	out := renderFor(t, memSource{"go.mod": testGoMod}, `overrides:
+  - knob: renovate.docker-ignore
+    reason: r
+    value:
+      - package: /(^|/)postgres$/
+        update-types: [major]
+        reason: Stay on the tested major.
+`)
+	ren := string(out[".github/renovate.json5"])
+	for _, want := range []string{
+		"    // Stay on the tested major.\n",
+		`matchPackageNames: ["/(^|/)postgres$/"],`,
+		`matchUpdateTypes: ["major"],`,
+		"enabled: false,",
+	} {
+		if !strings.Contains(ren, want) {
+			t.Errorf("rendered renovate.json5 lacks %q:\n%s", want, ren)
 		}
 	}
 }

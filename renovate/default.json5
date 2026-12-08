@@ -1,0 +1,73 @@
+// The Renovate preset every blairham repository extends:
+//
+//   extends: ["github>blairham/.github//renovate/default.json5"]
+//
+// Governed repositories get that line from baseline/renovate.json5.tmpl via
+// `make sync`. Rules here reach every repository on Renovate's next run, with
+// no re-sync, so a change here is a change to all of them at once.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended", "schedule:monthly"],
+  semanticCommits: "enabled",
+  prConcurrentLimit: 10,
+  // go.mod and go.sum stay tidy, as `go-mod-tidy-repo` in the commit hook
+  // demands; a bump that leaves go.sum stale fails Pre-commit.
+  postUpdateOptions: ["gomodTidy"],
+  // Security fixes from the Go vulnerability database (and every other OSV
+  // source) arrive immediately, outside the monthly schedule.
+  osvVulnerabilityAlerts: true,
+  vulnerabilityAlerts: {
+    labels: ["security"],
+  },
+  packageRules: [
+    // build(deps): ..., the prefix the history already uses. A rule, not the
+    // top-level option, because config:recommended's own rules set fix/chore
+    // per dependency and would win over it.
+    {
+      matchPackageNames: ["*"],
+      semanticCommitType: "build",
+      semanticCommitScope: "deps",
+    },
+    // CodeQL refuses to run when its init, autobuild, analyze and
+    // upload-sarif steps are at different versions; split, every bump fails
+    // Analyze.
+    {
+      matchManagers: ["github-actions"],
+      matchPackageNames: ["github/codeql-action", "/^github/codeql-action//"],
+      groupName: "codeql-action",
+    },
+    // Every reusable workflow (go-ci, go-changes, go-release, go-image,
+    // go-chart) is pinned at the same blairham/.github tag, and drift wants
+    // all of them on the latest. Split, a tag arrives as one PR per workflow,
+    // and the strict ruleset makes each wait for a rebase after the one before
+    // it lands.
+    {
+      matchManagers: ["github-actions"],
+      matchPackageNames: ["blairham/.github", "/^blairham/\\.github//"],
+      groupName: "blairham-github",
+    },
+    // Renovate reads go.mod's `go 1.27.4` as a range that 1.27.5 already
+    // satisfies and leaves it; bump writes the new patch, as drift demands.
+    {
+      matchManagers: ["gomod"],
+      matchDepTypes: ["golang"],
+      rangeStrategy: "bump",
+    },
+    // A Go minor is a decision: go.mod's `go` directive, .tool-versions and
+    // the golang image move together, by hand. drift pins the minor. The
+    // names are the go directive's, asdf's (golang/go) and the image's.
+    {
+      matchPackageNames: ["go", "golang", "golang/go", "/(^|/)library/golang$/"],
+      matchUpdateTypes: ["major", "minor"],
+      enabled: false,
+    },
+    // A Go patch is not: drift demands the latest one in go.mod and
+    // .tool-versions, equal to each other, and go-vulncheck rejects an old
+    // one. One PR moves every place it is written.
+    {
+      matchPackageNames: ["go", "golang", "golang/go", "/(^|/)library/golang$/"],
+      matchUpdateTypes: ["patch", "digest"],
+      groupName: "go toolchain",
+    },
+  ],
+}

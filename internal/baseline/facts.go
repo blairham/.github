@@ -65,7 +65,7 @@ func (d DirSource) Paths() ([]string, error) {
 	return out, err
 }
 
-// Group is a dependabot gomod group.
+// Group is a Renovate gomod group.
 type Group struct {
 	Name     string   `yaml:"name"`
 	Comment  string   `yaml:"comment"`
@@ -77,19 +77,14 @@ type Group struct {
 type Facts struct {
 	Repo             string
 	Module           string
-	DockerGolangName string
 	YamllintExclude  string
-	DependabotGroups []Group
+	UpdateGroups     []Group
 	Knobs            Knobs
-	HasDockerfile    bool
 	HasCharts        bool
 	HasControllerGen bool
 }
 
-var (
-	chartRE    = regexp.MustCompile(`^charts/[^/]+/Chart\.yaml$`)
-	fromGolang = regexp.MustCompile(`(?im)^FROM\s+(?:--\S+\s+)*(\S*golang)[:@]`)
-)
+var chartRE = regexp.MustCompile(`^charts/[^/]+/Chart\.yaml$`)
 
 // GatherFacts derives a repository's facts from its tree.
 func GatherFacts(repo string, src Source, groups []Group) (Facts, error) {
@@ -108,46 +103,21 @@ func GatherFacts(repo string, src Source, groups []Group) (Facts, error) {
 	}
 	for _, p := range paths {
 		switch {
-		case p == "Dockerfile":
-			f.HasDockerfile = true
 		case chartRE.MatchString(p):
 			f.HasCharts = true
 		case strings.HasPrefix(p, "config/crd/"):
 			f.HasControllerGen = true
 		}
 	}
-	if f.DockerGolangName, err = dockerGolangName(src, f.HasDockerfile); err != nil {
-		return f, err
-	}
 	f.YamllintExclude = yamllintExclude(f.HasCharts, f.HasControllerGen)
 	reqs := DirectRequires(gomod)
 	for _, g := range groups {
 		if anyMatch(g.Patterns, reqs) {
-			f.DependabotGroups = append(f.DependabotGroups, g)
+			f.UpdateGroups = append(f.UpdateGroups, g)
 		}
 	}
 	return f, nil
 }
-
-// dockerGolangName is the name dependabot gives the Dockerfile's golang base
-// image: docker.io/library/golang and a mirror such as
-// public.ecr.aws/docker/library/golang surface as docker/library/golang.
-func dockerGolangName(src Source, hasDockerfile bool) (string, error) {
-	if !hasDockerfile {
-		return golangImage, nil
-	}
-	df, err := src.ReadFile("Dockerfile")
-	if err != nil {
-		return "", err
-	}
-	if m := fromGolang.FindSubmatch(df); len(m) == 2 && strings.Contains(string(m[1]), "/") {
-		return "docker/library/golang", nil
-	}
-	return golangImage, nil
-}
-
-// golangImage is the official Go image's name on Docker Hub.
-const golangImage = "golang"
 
 // yamllintExclude keeps yamllint off YAML nobody writes by hand: Helm
 // templates (Go templates until rendered) and controller-gen's config/.
@@ -163,9 +133,9 @@ func yamllintExclude(charts, controllerGen bool) string {
 	return ""
 }
 
-// LoadGroups reads baseline/dependabot-groups.yml.
+// LoadGroups reads baseline/update-groups.yml.
 func LoadGroups(root string) ([]Group, error) {
-	data, err := readBaseline(root, "dependabot-groups.yml")
+	data, err := readBaseline(root, "update-groups.yml")
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +146,7 @@ func LoadGroups(root string) ([]Group, error) {
 		return nil, uerr
 	}
 	if len(doc.Groups) == 0 {
-		return nil, errors.New("dependabot-groups.yml: no groups")
+		return nil, errors.New("update-groups.yml: no groups")
 	}
 	return doc.Groups, nil
 }

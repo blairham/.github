@@ -1,7 +1,7 @@
-# Dependabot gomod groups. A group is rendered into a repository's
-# dependabot.yml when its go.mod directly requires a module matching one of the
-# group's patterns, so these are derived values, not overrides. `*` matches any
-# run of characters, as in dependabot's own patterns.
+# Renovate gomod groups. A group is rendered into a repository's
+# .github/renovate.json5 when its go.mod directly requires a module matching one
+# of the group's patterns, so these are derived values, not overrides. `*`
+# matches any run of characters, `/` included.
 groups:
   - name: aws-sdk
     comment: aws-sdk-go-v2 releases its modules together; one PR, not six.

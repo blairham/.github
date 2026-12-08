@@ -10,6 +10,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -30,7 +31,7 @@ var Files = []File{
 	{Path: ".pre-commit-config.yaml", Template: "pre-commit-config.yaml.tmpl"},
 	{Path: ".yamllint.yml", Template: "yamllint.yml.tmpl"},
 	{Path: ".gitleaks.toml", Template: "gitleaks.toml.tmpl"},
-	{Path: ".github/dependabot.yml", Template: "dependabot.yml.tmpl"},
+	{Path: ".github/renovate.json5", Template: "renovate.json5.tmpl"},
 	{Path: ".github/CODEOWNERS", Template: "CODEOWNERS.tmpl"},
 	{Path: ".github/workflows/scorecard.yml", Template: "scorecard.yml.tmpl"},
 	{Path: ".github/workflows/codeql.yml", Template: "codeql.yml.tmpl"},
@@ -62,6 +63,9 @@ func Render(root string, f *Facts) (map[string][]byte, error) {
 	}
 	fm := template.FuncMap{
 		"comment":        comment,
+		"jsComment":      jsComment,
+		"renovateNames":  renovateNames,
+		"list":           func(s ...string) []string { return s },
 		"yamlIndent":     yamlIndent,
 		"misspellIgnore": misspellIgnore,
 		// govet lists the baseline's analyzers minus the pending and off ones.
@@ -171,9 +175,6 @@ func asFixersLeaveIt(b []byte) []byte {
 // checkKnobsAgainstFacts refuses knobs that would render to nothing for this
 // repository: an override that has no effect is one nobody notices is stale.
 func checkKnobsAgainstFacts(root string, f *Facts) error {
-	if len(f.Knobs.DependabotDockerIgnore) > 0 && !f.HasDockerfile {
-		return fmt.Errorf("dependabot.docker-ignore: %s has no Dockerfile, so no docker ecosystem", f.Repo)
-	}
 	base, err := Linters(root)
 	if err != nil {
 		return err
@@ -312,7 +313,30 @@ const linterAlias = "importas" //nolint:misspell // a linter's name, not a typo
 // comment word-wraps text into YAML/TOML comment lines indented by indent
 // spaces, at most 79 columns wide, without a trailing newline.
 func comment(indent int, text string) string {
-	prefix := strings.Repeat(" ", indent) + "# "
+	return wrapComment(strings.Repeat(" ", indent)+"# ", text)
+}
+
+// jsComment is comment for JSON5: `//` lines.
+func jsComment(indent int, text string) string {
+	return wrapComment(strings.Repeat(" ", indent)+"// ", text)
+}
+
+// renovateNames renders update-group patterns as a JSON5 list of Renovate
+// matchPackageNames entries. A pattern without `*` is an exact name; one with
+// `*` (any run of characters, `/` included) becomes an anchored /regex/,
+// because Renovate's globs stop `*` at a `/`.
+func renovateNames(patterns []string) string {
+	q := make([]string, len(patterns))
+	for i, p := range patterns {
+		if strings.Contains(p, "*") {
+			p = "/^" + strings.ReplaceAll(regexp.QuoteMeta(p), `\*`, ".*") + "$/"
+		}
+		q[i] = strconv.Quote(p)
+	}
+	return strings.Join(q, ", ")
+}
+
+func wrapComment(prefix, text string) string {
 	var lines []string
 	line := ""
 	for _, w := range strings.Fields(text) {
