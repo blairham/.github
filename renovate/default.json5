@@ -41,6 +41,13 @@
       matchPackageNames: ["blairham/.github", "/^blairham/\\.github//"],
       groupName: "blairham-github",
     },
+    // Renovate reads go.mod's `go 1.27.4` as a range that 1.27.5 already
+    // satisfies and leaves it; bump writes the new patch, as drift demands.
+    {
+      matchManagers: ["gomod"],
+      matchDepTypes: ["golang"],
+      rangeStrategy: "bump",
+    },
     // A Go minor is a decision: go.mod's `go` directive, .tool-versions and
     // the golang image move together, by hand. drift pins the minor.
     {
