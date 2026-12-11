@@ -3,6 +3,7 @@
 # reasoned departures, if any.
 owner: blairham
 repos:
+  - agent-librarian
   - database-access-controller
   - dockmaster
   - ghorg

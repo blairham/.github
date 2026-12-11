@@ -1,0 +1,20 @@
+# blairham/agent-librarian's approved departures from the baseline.
+overrides:
+  - knob: golangci.linters-pending
+    reason: >-
+      agent-librarian is a Go port of gesposito/agent-librarian that keeps one
+      file per upstream module. Under the full linter set it had two findings
+      that need design rather than mechanical fixes (2026-12-11): gocognit,
+      gocyclo and funlen on the functions ported as upstream wrote them (gocognit:
+      scanProject 86, ticketStatesFor 50, ScoreNote 24, the decision log's
+      record 22; gocyclo: scanProject 44, ScoreNote 31, ticketStatesFor 21; funlen: scanProject 69 and ticketStatesFor 53
+      statements), and
+      contextcheck, because the library API takes no context.Context, so an
+      MCP handler's context cannot reach the store. Staged, one linter per
+      pull request, each landing once the tree is clean under it; this list
+      shrinks to empty.
+    value:
+      - gocognit
+      - gocyclo
+      - funlen
+      - contextcheck
