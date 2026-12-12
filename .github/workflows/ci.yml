@@ -185,6 +185,54 @@ jobs:
           done
           [ "$n" -eq 4 ]
 
+  # go-release.yml's release-notes extraction, run as shipped: the step's
+  # script is read out of the workflow with yq, so this tests the code callers
+  # run rather than a copy. A snapshot skips extraction, so the render jobs
+  # above never exercise it — the gap that let release-please's first-release
+  # heading (`## 0.0.0 (date)`) fail blairham/kind-compose's v0.0.0.
+  release-notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Extraction finds each heading form, and only its own section
+        run: |
+          set -euo pipefail
+          yq -r '.jobs[].steps[] | select(.name == "Extract release notes") | .run' \
+            .github/workflows/go-release.yml > "$RUNNER_TEMP/extract.sh"
+          grep -q 'awk' "$RUNNER_TEMP/extract.sh" || { echo "::error::could not read the step out of go-release.yml"; exit 1; }
+          fixtures="$PWD/internal/testdata/changelog"
+          # case: fixture tag want-in-notes must-not-be-in-notes ("" when it should fail)
+          check() {
+            local fixture="$1" tag="$2" want="$3" unwanted="$4" dir rc=0
+            dir="$(mktemp -d)"
+            cp "$fixtures/$fixture" "$dir/CHANGELOG.md"
+            (cd "$dir" && NOTES=changelog SNAPSHOT=false TAG="$tag" RUNNER_TEMP="$dir" \
+              GITHUB_OUTPUT="$dir/out" bash "$RUNNER_TEMP/extract.sh") || rc=$?
+            if [ -z "$want" ]; then
+              [ "$rc" -ne 0 ] || { echo "::error::$fixture $tag: extraction should fail"; exit 1; }
+              echo "ok  $fixture $tag fails as it should"
+              return
+            fi
+            [ "$rc" -eq 0 ] || { echo "::error::$fixture $tag: extraction failed"; exit 1; }
+            grep -q -- "$want" "$dir/notes.md" || { echo "::error::$fixture $tag: notes lack $want"; cat "$dir/notes.md"; exit 1; }
+            if [ -n "$unwanted" ] && grep -q -- "$unwanted" "$dir/notes.md"; then
+              echo "::error::$fixture $tag: notes run into the next section ($unwanted)"; cat "$dir/notes.md"; exit 1
+            fi
+            grep -q -- "--release-notes $dir/notes.md" "$dir/out" || { echo "::error::$fixture $tag: no args output"; exit 1; }
+            echo "ok  $fixture $tag"
+          }
+          check release-please-first.md v0.0.0 first-release-entry Introduction
+          check release-please-later.md v0.1.0 later-release-entry first-release-entry
+          check release-please-later.md v0.0.0 first-release-entry later-release-entry
+          check keep-a-changelog.md     v0.0.0 keep-a-changelog-entry rc-entry
+          check keep-a-changelog.md     v0.0.0-rc.1 rc-entry keep-a-changelog-entry
+          check keep-a-changelog.md     v9.9.9 "" ""
+
   render-checks:
     name: Render checks
     needs: render

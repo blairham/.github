@@ -280,13 +280,17 @@ jobs:
             exit 0
           fi
           version="${TAG#v}"
-          awk -v head="## [$version]" '
-            index($0, head) == 1 { on = 1; next }
-            on && /^## \[/       { exit }
+          # A section starts at `## [X.Y.Z]` (Keep a Changelog, and
+          # release-please whenever an earlier tag exists to link from) or
+          # `## X.Y.Z (date)`, release-please's heading for a first release,
+          # which has nothing to link from. It ends at the next `## ` heading.
+          awk -v v="$version" '
+            !on && (index($0, "## [" v "]") == 1 || index($0, "## " v " ") == 1 || $0 == "## " v) { on = 1; next }
+            on && /^## /         { exit }
             on                   { print }
           ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
-            echo "::error::CHANGELOG.md has no section for $version; move [Unreleased] under '## [$version] - <date>' before tagging"
+            echo "::error::CHANGELOG.md has no section for $version: write it under '## [$version] - <date>' (or let release-please write it) before tagging"
             exit 1
           fi
           echo "args=--release-notes $RUNNER_TEMP/notes.md" >> "$GITHUB_OUTPUT"
