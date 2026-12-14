@@ -13,6 +13,7 @@ repos:
   - k8s-controller-kit
   - kafka-access-controller
   - kind-compose
+  - kind-eks
   - localiam
   - sh
   - stevedore
