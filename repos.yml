@@ -13,9 +13,9 @@ repos:
   - k4a
   - k8s-controller-kit
   - kafka-access-controller
+  - kind-aws
   - kind-compose
   - kind-compose-provider
-  - kind-eks
   - localiam
   - sh
   - stevedore
