@@ -10,6 +10,7 @@ repos:
   - ghorg
   - go-claude-swap
   - go-pre-commit
+  - k3s-provider
   - k4a
   - k8s-controller-kit
   - kafka-access-controller
