@@ -18,6 +18,7 @@ repos:
   - kind-compose
   - kind-compose-provider
   - localiam
+  - plugin-registry
   - sh
   - stevedore
   - tuikit
