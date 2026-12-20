@@ -17,6 +17,7 @@ repos:
   - kind-aws
   - kind-compose
   - kind-compose-provider
+  - kind-fragments
   - localiam
   - plugin-registry
   - sh
