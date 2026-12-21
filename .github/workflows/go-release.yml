@@ -184,6 +184,12 @@ jobs:
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
       SNAPSHOT: ${{ inputs.snapshot }}
+      # GoReleaser otherwise takes the first of the tags on HEAD, by version
+      # sort: a repository that releases its components from one commit
+      # (kind-fragments' plugin v0.2.0 beside kafka/v0.2.0 and
+      # zookeeper/v0.2.0) had it pick "zookeeper/v0.2.0" and refuse it. Name
+      # the tag being released. A snapshot names none.
+      GORELEASER_CURRENT_TAG: ${{ !inputs.snapshot && (inputs.tag || github.ref_name) || '' }}
     steps:
       - name: Check inputs
         env:
