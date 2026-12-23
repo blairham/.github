@@ -22,5 +22,6 @@ repos:
   - localiam
   - plugin-registry
   - sh
+  - stack-spec
   - stevedore
   - tuikit
