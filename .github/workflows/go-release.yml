@@ -134,7 +134,7 @@ on:
       release-app-client-id:
         description: >-
           Client ID of the GitHub App that may write blairham/homebrew-tap
-          (callers pass `${{ vars.RELEASE_APP_CLIENT_ID }}`, the app their
+          (callers pass their RELEASE_APP_CLIENT_ID variable: the app their
           release-please already uses). With it and the RELEASE_APP_PRIVATE_KEY
           secret, the release mints a short-lived token for the tap alone, so
           no repository needs a HOMEBREW_TAP_TOKEN of its own. Empty: the
