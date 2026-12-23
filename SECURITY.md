@@ -18,7 +18,10 @@ release, so a defect here is a defect in every caller's release.
   action used here is pinned the same way, so a change here reaches a
   caller only through a reviewed pin bump.
 - Secrets reach a reusable workflow only as **named** `secrets:` (for
-  example `HOMEBREW_TAP_TOKEN`), never `secrets: inherit`.
+  example `RELEASE_APP_PRIVATE_KEY`), never `secrets: inherit`. A release
+  writes to blairham/homebrew-tap with a token minted from the release app
+  for that one repository and Contents write, revoked when the job ends,
+  rather than a long-lived token stored in every caller.
 - `drift.yml` reads the governed repositories through the API with the
   default, read-only `GITHUB_TOKEN`, and writes only this repository's
   issues.

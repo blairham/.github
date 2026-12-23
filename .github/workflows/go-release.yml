@@ -131,6 +131,16 @@ on:
           lands upstream as goreleaser/goreleaser#7342.
         type: string
         default: ''
+      release-app-client-id:
+        description: >-
+          Client ID of the GitHub App that may write blairham/homebrew-tap
+          (callers pass `${{ vars.RELEASE_APP_CLIENT_ID }}`, the app their
+          release-please already uses). With it and the RELEASE_APP_PRIVATE_KEY
+          secret, the release mints a short-lived token for the tap alone, so
+          no repository needs a HOMEBREW_TAP_TOKEN of its own. Empty: the
+          HOMEBREW_TAP_TOKEN secret, as before.
+        type: string
+        default: ''
       snapshot-artifact:
         description: Name of the workflow artifact a snapshot uploads dist/ as.
         type: string
@@ -149,7 +159,15 @@ on:
         default: true
     secrets:
       HOMEBREW_TAP_TOKEN:
-        description: Fine-grained token with contents:write on blairham/homebrew-tap, for a `brews:` or `homebrew_bottles:` formula.
+        description: >-
+          Fine-grained token with contents:write on blairham/homebrew-tap, for
+          a `brews:` or `homebrew_bottles:` formula. Not needed when
+          release-app-client-id is set: the app's token is used instead.
+        required: false
+      RELEASE_APP_PRIVATE_KEY:
+        description: >-
+          Private key of the app release-app-client-id names. Used only to
+          mint the homebrew-tap token, never in a snapshot.
         required: false
       MACOS_SIGN_P12:
         description: Apple Developer ID certificate (base64 .p12) for notarize.macos.
@@ -359,6 +377,21 @@ jobs:
           go build -C "$src" -trimpath -o "$RUNNER_TEMP/goreleaser" .
           "$RUNNER_TEMP/goreleaser" --version
 
+      # A token for the tap alone, from the release app, scoped to
+      # contents:write on blairham/homebrew-tap and revoked when the job
+      # ends. It fails the release here, before anything is published, when
+      # the app is not installed on the tap. Never minted for a snapshot.
+      - name: Mint a homebrew-tap token from the release app
+        id: tap
+        if: ${{ !inputs.snapshot && inputs.release-app-client-id != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.release-app-client-id }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: blairham
+          repositories: homebrew-tap
+          permission-contents: write
+
       - name: Run GoReleaser
         if: inputs.goreleaser-ref == ''
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -377,7 +410,7 @@ jobs:
         # were wrong.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_TOKEN: ${{ !inputs.snapshot && secrets.HOMEBREW_TAP_TOKEN || '' }}
+          HOMEBREW_TAP_TOKEN: ${{ !inputs.snapshot && (steps.tap.outputs.token || secrets.HOMEBREW_TAP_TOKEN) || '' }}
           # The notarize block in .goreleaser.yaml self-disables when
           # MACOS_SIGN_P12 is unset, so releases work without these.
           MACOS_SIGN_P12: ${{ !inputs.snapshot && secrets.MACOS_SIGN_P12 || '' }}
@@ -406,7 +439,7 @@ jobs:
           SNAPSHOT: ${{ inputs.snapshot }}
           NOTES_ARGS: ${{ steps.notes.outputs.args }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_TOKEN: ${{ !inputs.snapshot && secrets.HOMEBREW_TAP_TOKEN || '' }}
+          HOMEBREW_TAP_TOKEN: ${{ !inputs.snapshot && (steps.tap.outputs.token || secrets.HOMEBREW_TAP_TOKEN) || '' }}
           # The notarize block in .goreleaser.yaml self-disables when
           # MACOS_SIGN_P12 is unset, so releases work without these.
           MACOS_SIGN_P12: ${{ !inputs.snapshot && secrets.MACOS_SIGN_P12 || '' }}
