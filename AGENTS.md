@@ -21,6 +21,12 @@ public Go repositories (the list is `repos.yml`). Two things live here:
      builds and runs that fork instead of the official GoReleaser, for
      `homebrew_bottles:` until goreleaser/goreleaser#7342 lands; CI renders
      `internal/testdata/release/goreleaser-bottles.yaml` through it.
+     A formula's push to blairham/homebrew-tap takes a token minted from the
+     release app when the caller passes `release-app-client-id` (its
+     `vars.RELEASE_APP_CLIENT_ID`) and the `RELEASE_APP_PRIVATE_KEY` secret
+     release-please already uses, so no repository needs a tap token of its
+     own; `HOMEBREW_TAP_TOKEN` remains the fallback. The app must be
+     installed on homebrew-tap with Contents write.
      Snapshot mode needs only `contents: read`, withholds every secret
      from GoReleaser, and uploads dist/ (plus `docker-images.tar` of every
      image it built) as a workflow artifact, output `snapshot-artifact`, so
