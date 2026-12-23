@@ -13,6 +13,7 @@ repos:
   - k3s-provider
   - k4a
   - k8s-controller-kit
+  - k8s-rigging
   - kafka-access-controller
   - kind-aws
   - kind-compose
