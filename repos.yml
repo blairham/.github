@@ -5,6 +5,7 @@ owner: blairham
 repos:
   - agent-librarian
   - chaos-lab
+  - cluster-providers
   - database-access-controller
   - dockmaster
   - ghorg
