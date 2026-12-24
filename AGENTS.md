@@ -82,7 +82,11 @@ Templates use `[% %]` delimiters so `${{ }}` in workflows passes through.
 `charts/*/Chart.yaml` (Helm template excludes), `config/crd/` (controller-gen
 output excluded from yamllint) and Renovate's gomod groups (from go.mod's
 direct requires, table in `baseline/update-groups.yml`) all come from the
-repository's tree.
+repository's tree, and so do the modules `go.work` joins: the golangci-lint
+hooks name `./...` plus `./<module>/...` for each, because `./...` stops at the
+root module even in a workspace. A multi-module repository therefore commits a
+`go.work` (`git add -f` past a global ignore); one that does not is linted at
+its root only.
 
 **Dependency updates are Renovate's.** `renovate/default.json5` is the preset
 every repository extends (`github>blairham/.github//renovate/default.json5`,

@@ -748,3 +748,46 @@ func TestRenderDockerIgnore(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderLintsEveryModuleGoWorkJoins(t *testing.T) {
+	t.Parallel()
+	single := string(renderFor(t, memSource{"go.mod": testGoMod}, "overrides: []\n")[".pre-commit-config.yaml"])
+	if strings.Contains(single, "./...") {
+		t.Fatalf("a single-module repository got package patterns:\n%s", single)
+	}
+	src := memSource{
+		"go.mod":              testGoMod,
+		"go.work":             "go 1.27\n\nuse (\n\t.\n\t./vcluster\n\t./addons/chaos\n)\n",
+		"vcluster/go.mod":     "module example.dev/x/vcluster\n",
+		"addons/chaos/go.mod": "module example.dev/x/addons/chaos\n",
+	}
+	pc := string(renderFor(t, src, "overrides: []\n")[".pre-commit-config.yaml"])
+	const want = "./..., ./addons/chaos/..., ./vcluster/..."
+	for _, line := range []string{
+		"      - id: golangci-lint-fmt\n        args: [" + want + "]\n",
+		"        args: [" + want + "]\n",
+		"        args: [--new-from-merge-base=origin/main, --fix=false, " + want + "]\n",
+	} {
+		if !strings.Contains(pc, line) {
+			t.Errorf("missing %q in\n%s", line, pc)
+		}
+	}
+	if n := strings.Count(pc, want); n != 3 {
+		t.Errorf("the patterns appear %d times, want 3 (fmt, the hook, the CI alias)", n)
+	}
+}
+
+func TestGoWorkModulesMustBeInTheTree(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ work, want string }{
+		"no go.mod": {"go 1.27\nuse ./vcluster\n", `"./vcluster" has no go.mod`},
+		"outside":   {"go 1.27\nuse ../other\n", `"../other" is outside the repository`},
+		"unparsed":  {"go 1.27\nuse (\n", "go.work"},
+	} {
+		src := memSource{"go.mod": testGoMod, "go.work": tc.work}
+		_, err := GatherFacts("example", src, nil)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want it to contain %q", name, err, tc.want)
+		}
+	}
+}

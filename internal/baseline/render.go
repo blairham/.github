@@ -68,6 +68,7 @@ func Render(root string, f *Facts) (map[string][]byte, error) {
 		"list":           func(s ...string) []string { return s },
 		"yamlIndent":     yamlIndent,
 		"misspellIgnore": misspellIgnore,
+		"packages":       packages,
 		// govet lists the baseline's analyzers minus the pending and off ones.
 		"govet": func(all ...string) []string {
 			var on []string
@@ -354,4 +355,15 @@ func wrapComment(prefix, text string) string {
 		lines = append(lines, prefix+line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// packages is the golangci-lint package patterns for the root module and
+// the modules go.work joins: "./..., ./vcluster/...".
+func packages(modules []string) string {
+	out := make([]string, 0, 1+len(modules))
+	out = append(out, "./...")
+	for _, m := range modules {
+		out = append(out, "./"+m+"/...")
+	}
+	return strings.Join(out, ", ")
 }

@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/mod/modfile"
 )
 
 // GoMinor is the Go line every repository is on. The patch is not pinned
@@ -82,6 +85,10 @@ type Facts struct {
 	Knobs            Knobs
 	HasCharts        bool
 	HasControllerGen bool
+	// Modules are the Go modules go.work joins besides the root one, as
+	// slash paths ("vcluster"). The golangci-lint hooks name each, because
+	// `./...` stops at the root module even in a workspace.
+	Modules []string
 }
 
 var chartRE = regexp.MustCompile(`^charts/[^/]+/Chart\.yaml$`)
@@ -110,6 +117,9 @@ func GatherFacts(repo string, src Source, groups []Group) (Facts, error) {
 		}
 	}
 	f.YamllintExclude = yamllintExclude(f.HasCharts, f.HasControllerGen)
+	if f.Modules, err = workModules(src, paths); err != nil {
+		return f, fmt.Errorf("%s: %w", repo, err)
+	}
 	reqs := DirectRequires(gomod)
 	for _, g := range groups {
 		if anyMatch(g.Patterns, reqs) {
@@ -221,4 +231,37 @@ func anyMatch(patterns, mods []string) bool {
 		}
 	}
 	return false
+}
+
+// workModules reads go.work's use directives: every module but the root
+// one, each of which must have a go.mod in the tree. No go.work is one
+// module.
+func workModules(src Source, paths []string) ([]string, error) {
+	data, err := src.ReadFile("go.work")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("go.work: %w", err)
+	}
+	wf, err := modfile.ParseWork("go.work", data, nil)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, u := range wf.Use {
+		dir := path.Clean(u.Path)
+		if dir == "." {
+			continue
+		}
+		if path.IsAbs(dir) || dir == ".." || strings.HasPrefix(dir, "../") {
+			return nil, fmt.Errorf("go.work: %q is outside the repository", u.Path)
+		}
+		if !slices.Contains(paths, dir+"/go.mod") {
+			return nil, fmt.Errorf("go.work: %q has no go.mod", u.Path)
+		}
+		out = append(out, dir)
+	}
+	slices.Sort(out)
+	return out, nil
 }
