@@ -40,9 +40,9 @@ on:
         default: go test -race ./...
       golangci-lint-hook:
         description: >-
-          Run the `golangci-lint-new` pre-commit hook (the baseline
-          .pre-commit-config.yaml defines it). False for a repository whose
-          override moves golangci-lint into its own CI job.
+          Run the golangci-lint pre-commit hook. False skips it (SKIP), for a
+          repository whose override moves golangci-lint into its own CI
+          job.
         type: boolean
         default: true
       fuzz-time:
@@ -77,8 +77,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # `--new-from-merge-base` needs the base branch's history to find
-          # the common ancestor; a shallow clone has none of it.
+          # The merge base needs the history; pre-commit-ci deepens a shallow
+          # clone itself, but that is a second fetch on every run.
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -86,52 +86,19 @@ jobs:
           check-latest: true
           # go-mod-tidy-repo resolves the whole graph; uncached it is slow and flaky.
           cache: true
-      - name: Resolve the diff this change introduces
-        # A branch create or a force push sends an all-zero `before`, and an
-        # unresolvable ref makes both pre-commit and golangci-lint report
-        # nothing while exiting 0 — the silent pass this job exists to
-        # prevent. So fall back to the merge base with main, then verify every
-        # ref resolves and fail loudly if one does not.
-        id: range
+      - name: Run the hooks on this change
+        # pre-commit-ci (blairham/go-pre-commit docs/ci.md) stages the change
+        # on its merge base — HEAD moves to where the branch left the default
+        # branch and the change is the staged diff, exactly what a local
+        # commit sees — and runs the hooks in their ordinary mode. So the
+        # stock golangci-lint hook (`--new-from-rev HEAD`) lints what the
+        # change introduces with no CI-only alias, and no range step is
+        # needed: it resolves the base from the event itself, verifies every
+        # ref and fails loudly rather than checking an empty range. A hook
+        # that fails or would change a file fails the run, with the diff.
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          base="$BASE"
-          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] \
-             || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "No usable base ref ('${base:-empty}') — falling back to the merge base with main"
-            base="$(git merge-base origin/main "$HEAD_SHA")"
-          fi
-          git rev-parse --verify "${base}^{commit}" >/dev/null
-          git rev-parse --verify "${HEAD_SHA}^{commit}" >/dev/null
-          # golangci-lint-new diffs against origin/main; if that is missing it
-          # reports `0 issues` and exits 0 rather than erroring.
-          git rev-parse --verify origin/main >/dev/null
-          echo "base=$base" >> "$GITHUB_OUTPUT"
-          echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-          echo "Checking ${base}..${HEAD_SHA}"
-      - name: Run pre-commit hooks
-        # `golangci-lint` is skipped: it is `--new-from-rev HEAD`, which on a
-        # clean checkout compares the tree with an identical HEAD and reports
-        # nothing. The step below asks the same hook the question a runner can
-        # answer.
-        env:
-          SKIP: golangci-lint
-        uses: blairham/go-pre-commit@710185a184cbc5f0c81c98a22349a95de12e8a89 # v4.7.2
-        with:
-          extra_args: --from-ref ${{ steps.range.outputs.base }} --to-ref ${{ steps.range.outputs.head }}
-      - name: Lint what this change introduces
-        if: inputs.golangci-lint-hook
-        # Same config, same pin, same hook — asked the narrower question and
-        # told not to fix (`--fix=false` in the hook's args).
-        uses: blairham/go-pre-commit@710185a184cbc5f0c81c98a22349a95de12e8a89 # v4.7.2
-        with:
-          # The step above already restored ~/.cache/pre-commit; restoring it
-          # again untars over Go's read-only module files and fails.
-          cache: 'false'
-          extra_args: --from-ref ${{ steps.range.outputs.base }} --to-ref ${{ steps.range.outputs.head }} --hook-stage manual golangci-lint-new
+          SKIP: ${{ !inputs.golangci-lint-hook && 'golangci-lint' || '' }}
+        uses: blairham/go-pre-commit/ci@74bd3fe61b9f5c2a4d10aa62ee2581340f43d776 # v4.7.4
 
   # Gating happens inside the jobs, never with a workflow-level `paths:`
   # filter: a required check that never runs reports as *pending forever*
