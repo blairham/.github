@@ -206,8 +206,8 @@ func TestRenderAppliesKnobs(t *testing.T) {
 	t.Parallel()
 	src := memSource{"go.mod": testGoMod}
 	base := renderFor(t, src, "overrides: []\n")
-	if !strings.Contains(string(base[".pre-commit-config.yaml"]), "alias: golangci-lint-new") {
-		t.Fatal("the baseline lacks the CI golangci-lint alias")
+	if !strings.Contains(string(base[".pre-commit-config.yaml"]), "      - id: golangci-lint\n") {
+		t.Fatal("the baseline lacks the golangci-lint hook")
 	}
 	if !strings.Contains(string(base[".golangci.yml"]), "    - funlen # ") {
 		t.Fatal("the baseline lacks funlen; the test below would prove nothing")
@@ -766,14 +766,16 @@ func TestRenderLintsEveryModuleGoWorkJoins(t *testing.T) {
 	for _, line := range []string{
 		"      - id: golangci-lint-fmt\n        args: [" + want + "]\n",
 		"        args: [" + want + "]\n",
-		"        args: [--new-from-merge-base=origin/main, --fix=false, " + want + "]\n",
 	} {
 		if !strings.Contains(pc, line) {
 			t.Errorf("missing %q in\n%s", line, pc)
 		}
 	}
-	if n := strings.Count(pc, want); n != 3 {
-		t.Errorf("the patterns appear %d times, want 3 (fmt, the hook, the CI alias)", n)
+	if n := strings.Count(pc, want); n != 2 {
+		t.Errorf("the patterns appear %d times, want 2 (fmt, the hook)", n)
+	}
+	if strings.Contains(pc, "golangci-lint-new") {
+		t.Errorf("the CI-only golangci-lint alias is back:\n%s", pc)
 	}
 }
 

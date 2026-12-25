@@ -200,9 +200,10 @@ local path.
 - Gate code jobs inside their steps on `code`, never with a job-level `if:`
   or a workflow `paths:` filter: a required check that never runs is
   pending forever.
-- Pre-commit in CI is diff-scoped (`--from-ref/--to-ref`), never
-  `--all-files`, and golangci-lint runs as the `golangci-lint-new` alias
-  (`--new-from-merge-base=origin/main --fix=false`).
+- Pre-commit in CI is change-scoped, never `--all-files`: go-ci's Pre-commit
+  job runs `blairham/go-pre-commit/ci` (pre-commit-ci), which stages the
+  change on its merge base and runs the stock hooks, golangci-lint included,
+  as a local commit would. No range flags, no `SKIP`, no CI-only alias.
 - After changing anything a caller uses, the repository's own `ci.yml` runs
   `go-ci.yml` by local path, and its `Baseline in sync` job fails if this
   repository's own synced files differ from what `make sync` renders.
