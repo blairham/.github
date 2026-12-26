@@ -29,7 +29,6 @@ overrides:
       - gocritic
       - goconst
       - revive
-      - bodyclose
       - contextcheck
       - rowserrcheck
       - sqlclosecheck
