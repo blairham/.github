@@ -34,10 +34,25 @@ jobs:
           check-latest: true
           cache: true
 
+      # Repository settings and rulesets are hidden from GITHUB_TOKEN, which
+      # only reaches this repository, so the drift check reads every governed
+      # repository through the read-only blairham-drift App (Administration
+      # and Contents read, installed on all repositories). Its client ID is the
+      # DRIFT_APP_CLIENT_ID variable and its key the DRIFT_APP_PRIVATE_KEY
+      # secret. The drift issue below stays on GITHUB_TOKEN.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.DRIFT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DRIFT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-administration: read
+          permission-contents: read
+
       - name: Compare every repository with the baseline
         id: drift
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -uo pipefail

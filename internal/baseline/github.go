@@ -4,6 +4,7 @@
 package baseline
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -105,13 +106,30 @@ var ErrSettingsHidden = errors.New("the token cannot administer the repository, 
 	"which a workflow's GITHUB_TOKEN is not on another repository")
 
 // Settings implements SettingsSource.
+//
+// An administrator's token sees everything through REST. A read-only one
+// with Administration: read (the weekly run's blairham-drift App) sees
+// security_and_analysis, private vulnerability reporting, vulnerability
+// alerts and each ruleset's rules, but REST still hides the merge settings
+// and the bypass list from it; GraphQL gives it the merge settings and each
+// ruleset's bypass-actor count, though not who they are. A token without
+// Administration: read sees no security_and_analysis and is refused.
 func (g *GitHubSource) Settings() (*RepoSettings, error) {
 	m := &g.meta
-	if m.Permissions == nil || !m.Permissions.Admin {
+	admin := m.Permissions != nil && m.Permissions.Admin
+	if !admin && m.SecurityAndAnalysis == nil {
 		return nil, ErrSettingsHidden
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	var gq *graphQLSettings
+	if !admin {
+		var err error
+		if gq, err = g.readGraphQLSettings(ctx); err != nil {
+			return nil, err
+		}
+		gq.apply(m)
+	}
 	base := fmt.Sprintf("/repos/%s/%s", g.Owner, g.Repo)
 	s := &RepoSettings{
 		SquashMergeCommitTitle:       m.SquashMergeCommitTitle,
@@ -146,7 +164,7 @@ func (g *GitHubSource) Settings() (*RepoSettings, error) {
 	case status != http.StatusNotFound:
 		return nil, fmt.Errorf("GET %s/vulnerability-alerts: %d: %.200s", base, status, body)
 	}
-	rulesets, err := g.defaultBranchRulesets(ctx, base, m.DefaultBranch)
+	rulesets, err := g.defaultBranchRulesets(ctx, base, m.DefaultBranch, gq)
 	if err != nil {
 		return nil, err
 	}
@@ -154,9 +172,87 @@ func (g *GitHubSource) Settings() (*RepoSettings, error) {
 	return s, nil
 }
 
+// graphQLSettings is what GraphQL shows a read-only token with
+// Administration: read that REST hides from it. Every field is a pointer:
+// null means hidden, which is a failure to look, never a false.
+type graphQLSettings struct {
+	Repository *struct {
+		SquashMergeCommitTitle *string `json:"squashMergeCommitTitle"`
+		MergeCommitAllowed     *bool   `json:"mergeCommitAllowed"`
+		RebaseMergeAllowed     *bool   `json:"rebaseMergeAllowed"`
+		SquashMergeAllowed     *bool   `json:"squashMergeAllowed"`
+		DeleteBranchOnMerge    *bool   `json:"deleteBranchOnMerge"`
+		AutoMergeAllowed       *bool   `json:"autoMergeAllowed"`
+		HasWikiEnabled         *bool   `json:"hasWikiEnabled"`
+		HasProjectsEnabled     *bool   `json:"hasProjectsEnabled"`
+		HasDiscussionsEnabled  *bool   `json:"hasDiscussionsEnabled"`
+		Rulesets               *struct {
+			Nodes []struct {
+				BypassActors *struct {
+					TotalCount int `json:"totalCount"`
+				} `json:"bypassActors"`
+				DatabaseID int64 `json:"databaseId"`
+			} `json:"nodes"`
+			TotalCount int `json:"totalCount"`
+		} `json:"rulesets"`
+	} `json:"repository"`
+}
+
+const settingsQuery = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    squashMergeCommitTitle mergeCommitAllowed rebaseMergeAllowed squashMergeAllowed
+    deleteBranchOnMerge autoMergeAllowed hasWikiEnabled hasProjectsEnabled hasDiscussionsEnabled
+    rulesets(first: 100) { totalCount nodes { databaseId bypassActors { totalCount } } }
+  }
+}`
+
+func (g *GitHubSource) readGraphQLSettings(ctx context.Context) (*graphQLSettings, error) {
+	var out graphQLSettings
+	if err := g.graphQL(ctx, settingsQuery, map[string]string{"owner": g.Owner, "name": g.Repo}, &out); err != nil {
+		return nil, err
+	}
+	r := out.Repository
+	if r == nil || r.SquashMergeCommitTitle == nil || r.MergeCommitAllowed == nil || r.RebaseMergeAllowed == nil ||
+		r.SquashMergeAllowed == nil || r.DeleteBranchOnMerge == nil || r.AutoMergeAllowed == nil ||
+		r.HasWikiEnabled == nil || r.HasProjectsEnabled == nil || r.HasDiscussionsEnabled == nil || r.Rulesets == nil {
+		return nil, fmt.Errorf("GraphQL %s/%s: %w", g.Owner, g.Repo, ErrSettingsHidden)
+	}
+	if r.Rulesets.TotalCount > len(r.Rulesets.Nodes) {
+		return nil, fmt.Errorf("GraphQL %s/%s: 100 rulesets or more; the listing may be partial", g.Owner, g.Repo)
+	}
+	return &out, nil
+}
+
+// apply fills in the merge settings REST hid from a read-only token.
+func (q *graphQLSettings) apply(m *repoMeta) {
+	r := q.Repository
+	m.SquashMergeCommitTitle = *r.SquashMergeCommitTitle
+	m.AllowMergeCommit = *r.MergeCommitAllowed
+	m.AllowRebaseMerge = *r.RebaseMergeAllowed
+	m.AllowSquashMerge = *r.SquashMergeAllowed
+	m.DeleteBranchOnMerge = *r.DeleteBranchOnMerge
+	m.AllowAutoMerge = *r.AutoMergeAllowed
+	m.HasWiki = *r.HasWikiEnabled
+	m.HasProjects = *r.HasProjectsEnabled
+	m.HasDiscussions = *r.HasDiscussionsEnabled
+}
+
+// bypassCount is how many actors may bypass ruleset id, when GraphQL says.
+func (q *graphQLSettings) bypassCount(id int64) (int, bool) {
+	for _, n := range q.Repository.Rulesets.Nodes {
+		if n.DatabaseID == id && n.BypassActors != nil {
+			return n.BypassActors.TotalCount, true
+		}
+	}
+	return 0, false
+}
+
 // defaultBranchRulesets reads every active branch ruleset that applies to
-// branch, in full.
-func (g *GitHubSource) defaultBranchRulesets(ctx context.Context, base, branch string) ([]Ruleset, error) {
+// branch, in full. gq is nil for an administrator's token; otherwise REST
+// hides each ruleset's bypass list and gq supplies how many there are.
+func (g *GitHubSource) defaultBranchRulesets(
+	ctx context.Context, base, branch string, gq *graphQLSettings,
+) ([]Ruleset, error) {
 	var out []Ruleset
 	var list []struct {
 		Target      string `json:"target"`
@@ -179,7 +275,14 @@ func (g *GitHubSource) defaultBranchRulesets(ctx context.Context, base, branch s
 		}
 		if rs.BypassActors == nil {
 			// Present (if empty) for an administrator; absent means hidden.
-			return nil, fmt.Errorf("%s/rulesets/%d: %w", base, l.ID, ErrSettingsHidden)
+			n, ok := 0, false
+			if gq != nil {
+				n, ok = gq.bypassCount(l.ID)
+			}
+			if !ok {
+				return nil, fmt.Errorf("%s/rulesets/%d: %w", base, l.ID, ErrSettingsHidden)
+			}
+			rs.BypassHidden, rs.BypassCount = true, n
 		}
 		if appliesToBranch(rs.Conditions.RefName.Include, branch) {
 			out = append(out, rs)
@@ -367,6 +470,52 @@ func (g *GitHubSource) get(ctx context.Context, path, accept string) ([]byte, er
 		return nil, fmt.Errorf("GET %s: %d %s: %.200s", path, status, http.StatusText(status), body)
 	}
 	return body, nil
+}
+
+// graphQL is one authenticated GraphQL query; any error GitHub reports in
+// the response fails it, so a partial answer is never read as a whole one.
+func (g *GitHubSource) graphQL(ctx context.Context, query string, vars, out any) error {
+	reqBody, err := json.Marshal(map[string]any{"query": query, "variables": vars})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, APIBase+"/graphql", bytes.NewReader(reqBody))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if g.token != "" {
+		req.Header.Set("Authorization", "Bearer "+g.token)
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("POST /graphql: %d %s: %.200s", resp.StatusCode, http.StatusText(resp.StatusCode), body)
+	}
+	var env struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return err
+	}
+	if len(env.Errors) > 0 {
+		return fmt.Errorf("POST /graphql: %s", env.Errors[0].Message)
+	}
+	return json.Unmarshal(env.Data, out)
 }
 
 // do is one authenticated GET; the caller decides what its status means.

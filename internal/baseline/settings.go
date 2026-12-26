@@ -50,6 +50,10 @@ type Ruleset struct {
 		} `json:"ref_name"`
 	} `json:"conditions"`
 	ID int64 `json:"id"`
+	// BypassCount is how many actors may bypass it, when BypassHidden says
+	// a read-only token could count them but not see who they are.
+	BypassCount  int  `json:"-"`
+	BypassHidden bool `json:"-"`
 }
 
 // RulesetRule is one rule; Parameters is decoded per type.
@@ -248,9 +252,26 @@ func orNull[T any](p *T) string {
 }
 
 // bypassCheck: nobody bypasses the ruleset, unless the ruleset.bypass-actors
-// override names exactly who does.
+// override names exactly who does. A read-only token sees only how many
+// actors there are, so then the count is compared, and an override's
+// identities are reported as not verified.
 func bypassCheck(rs *Ruleset, allowed []BypassActor) Check {
 	const name = "ruleset bypass actors"
+	if rs.BypassHidden {
+		switch {
+		case rs.BypassCount != len(allowed) && len(allowed) == 0:
+			return Check{Name: name, Detail: fmt.Sprintf("%d (who is hidden from a read-only token); want none", rs.BypassCount)}
+		case rs.BypassCount != len(allowed):
+			return Check{Name: name, Detail: fmt.Sprintf(
+				"%d (who is hidden from a read-only token); the override allows %d", rs.BypassCount, len(allowed),
+			)}
+		case rs.BypassCount == 0:
+			return Check{Name: name, OK: true, Detail: noneDetail}
+		}
+		return Check{Name: name, OK: true, Detail: fmt.Sprintf(
+			"%d, as the override allows (who is hidden from a read-only token, so not verified)", rs.BypassCount,
+		)}
+	}
 	key := func(l []BypassActor) []string {
 		out := make([]string, 0, len(l))
 		for _, b := range l {
