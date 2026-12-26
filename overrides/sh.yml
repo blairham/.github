@@ -150,3 +150,13 @@ overrides:
       Blair kept the maintainer bypass for now (2026-12-26). RepositoryRole 5
       is the admin role; every other governed repository's ruleset has no
       bypass actor.
+  - knob: ruleset.up-to-date
+    value: false
+    reason: >-
+      sh's ruleset lets a branch merge while behind main, and its CI is built
+      around that: with many pull requests in flight, requiring each to be up
+      to date would re-run CI on every open branch after every merge. Instead
+      every commit on main is tested, since a pull request is tested only
+      against its merge base (sh's AGENTS.md, "Why the run on main is not
+      redundant"). Recorded as found on 2026-12-26 when drift began checking
+      the policy; every other governed repository requires it.

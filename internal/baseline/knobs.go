@@ -55,6 +55,11 @@ type Knobs struct {
 	// RulesetBypassActors are who may bypass the default branch's ruleset.
 	// The baseline is nobody; drift requires the live list to equal this.
 	RulesetBypassActors []BypassActor
+	// RulesetUpToDate requires a branch to be up to date with the default
+	// branch before it merges (the required_status_checks rule's
+	// strict_required_status_checks_policy), an OpenSSF Scorecard
+	// Branch-Protection requirement. Drift requires the live value to equal it.
+	RulesetUpToDate bool
 	// GolangciConcurrency is .golangci.yml's run.concurrency.
 	GolangciConcurrency int
 	// PreCommitGolangciLint keeps the golangci-lint hooks in
@@ -101,6 +106,7 @@ func DefaultKnobs() Knobs {
 		PreCommitGeneratedExclude: "^dist/",
 		PreCommitGolangciLint:     true,
 		PreCommitGoVulncheck:      true,
+		RulesetUpToDate:           true,
 	}
 }
 
@@ -374,6 +380,12 @@ var knobSpecs = map[string]knobSpec{
 		doc: "false drops the go-vulncheck hook",
 		apply: func(k *Knobs, v *yaml.Node) error {
 			return strict(v, &k.PreCommitGoVulncheck)
+		},
+	},
+	"ruleset.up-to-date": {
+		doc: "false lets a branch merge while behind the default branch (strict_required_status_checks_policy off)",
+		apply: func(k *Knobs, v *yaml.Node) error {
+			return strict(v, &k.RulesetUpToDate)
 		},
 	},
 	"ruleset.bypass-actors": {

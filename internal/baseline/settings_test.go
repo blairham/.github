@@ -51,7 +51,7 @@ const goodRulesetJSON = `{
     {"type": "required_status_checks", "parameters": {"required_status_checks": [
       {"context": "CI / Pre-commit"}, {"context": "CI / Detect changed files"},
       {"context": "CI / Build and test (ubuntu-latest)"}, {"context": "Analyze"},
-      {"context": "PR title"}, {"context": "Real kind cluster"}]}}
+      {"context": "PR title"}, {"context": "Real kind cluster"}], "strict_required_status_checks_policy": true}}
   ],
   "bypass_actors": []
 }`
@@ -148,6 +148,10 @@ func TestSettingsChecksFlagEachDeviation(t *testing.T) {
 			},
 			"required status checks", "`CI / Build and test (ubuntu-latest)`",
 		},
+		"not up to date": {
+			func(s *RepoSettings) { setStrict(s, false) },
+			"required status checks", "strict_required_status_checks_policy (require branches to be up to date) is false, want true",
+		},
 		"missing PR title": {
 			func(s *RepoSettings) {
 				setChecks(s, "CI / Pre-commit", "CI / Detect changed files", "CI / Build and test (ubuntu-latest)", "Analyze")
@@ -178,7 +182,7 @@ func setChecks(s *RepoSettings, contexts ...string) {
 	for _, c := range contexts {
 		l = append(l, map[string]string{"context": c})
 	}
-	b, _ := json.Marshal(map[string]any{"required_status_checks": l})
+	b, _ := json.Marshal(map[string]any{"required_status_checks": l, "strict_required_status_checks_policy": true})
 	for i := range s.Rulesets[0].Rules {
 		if s.Rulesets[0].Rules[i].Type == "required_status_checks" {
 			s.Rulesets[0].Rules[i].Parameters = b
@@ -464,5 +468,39 @@ func TestReportSettingsNotChecked(t *testing.T) {
 		if !strings.Contains(r, want) {
 			t.Errorf("report lacks %q:\n%s", want, r)
 		}
+	}
+}
+
+// setStrict sets the required_status_checks rule's up-to-date policy.
+func setStrict(s *RepoSettings, strict bool) {
+	for i := range s.Rulesets[0].Rules {
+		r := &s.Rulesets[0].Rules[i]
+		if r.Type != "required_status_checks" {
+			continue
+		}
+		var p map[string]any
+		if err := json.Unmarshal(r.Parameters, &p); err != nil {
+			panic(err)
+		}
+		p["strict_required_status_checks_policy"] = strict
+		r.Parameters, _ = json.Marshal(p)
+	}
+}
+
+// A repository whose override turns ruleset.up-to-date off is clean with
+// the policy off and drifts with it on: the live value must equal the knob.
+func TestUpToDateOverride(t *testing.T) {
+	t.Parallel()
+	knobs := DefaultKnobs()
+	knobs.RulesetUpToDate = false
+	off := goodSettings()
+	setStrict(off, false)
+	if f := failing(settingsChecks(off, memSource{prTitleWorkflow: "x"}, &knobs)); len(f) != 0 {
+		t.Errorf("policy off under an override that wants it off: failing %v", f)
+	}
+	on := goodSettings()
+	f := failing(settingsChecks(on, memSource{prTitleWorkflow: "x"}, &knobs))
+	if !strings.Contains(f["required status checks"], "is true, want false") {
+		t.Errorf("policy on under an override that wants it off: failing %v", f)
 	}
 }

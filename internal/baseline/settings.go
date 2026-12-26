@@ -143,7 +143,7 @@ func settingsChecks(s *RepoSettings, src Source, knobs *Knobs) []Check {
 	return append(checks,
 		rulesCheck(rs),
 		bypassCheck(rs, knobs.RulesetBypassActors),
-		statusChecksCheck(rs, hasPRTitle),
+		statusChecksCheck(rs, hasPRTitle, knobs.RulesetUpToDate),
 	)
 }
 
@@ -298,7 +298,7 @@ func bypassCheck(rs *Ruleset, allowed []BypassActor) Check {
 // statusChecksCheck: the baseline's required checks are all required; a
 // repository may require more. `PR title` is required where the repository
 // runs pr-title.yml.
-func statusChecksCheck(rs *Ruleset, hasPRTitle bool) Check {
+func statusChecksCheck(rs *Ruleset, hasPRTitle, upToDate bool) Check {
 	const name = "required status checks"
 	want := slices.Clone(wantStatusChecks)
 	if hasPRTitle {
@@ -313,12 +313,18 @@ func statusChecksCheck(rs *Ruleset, hasPRTitle bool) Check {
 			RequiredStatusChecks []struct {
 				Context string `json:"context"`
 			} `json:"required_status_checks"`
+			Strict bool `json:"strict_required_status_checks_policy"`
 		}
 		if err := json.Unmarshal(r.Parameters, &p); err != nil {
 			return Check{Name: name, Detail: err.Error()}
 		}
 		for _, c := range p.RequiredStatusChecks {
 			have = append(have, c.Context)
+		}
+		if p.Strict != upToDate {
+			return Check{Name: name, Detail: fmt.Sprintf(
+				"strict_required_status_checks_policy (require branches to be up to date) is %t, want %t", p.Strict, upToDate,
+			)}
 		}
 	}
 	var missing []string
