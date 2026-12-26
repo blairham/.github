@@ -6,6 +6,7 @@ package baseline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -65,6 +66,139 @@ type GitHubSource struct {
 	Commit string
 	token  string
 	paths  []string
+	meta   repoMeta
+}
+
+// repoMeta is GET /repos/{owner}/{repo}. The merge settings and
+// security_and_analysis are present only for a token that can administer
+// the repository; Permissions says whether this one can.
+type repoMeta struct {
+	License *struct {
+		SPDXID string `json:"spdx_id"`
+	} `json:"license"`
+	Permissions *struct {
+		Admin bool `json:"admin"`
+	} `json:"permissions"`
+	SecurityAndAnalysis map[string]struct {
+		Status string `json:"status"`
+	} `json:"security_and_analysis"`
+	DefaultBranch          string `json:"default_branch"`
+	SquashMergeCommitTitle string `json:"squash_merge_commit_title"`
+	AllowSquashMerge       bool   `json:"allow_squash_merge"`
+	AllowMergeCommit       bool   `json:"allow_merge_commit"`
+	AllowRebaseMerge       bool   `json:"allow_rebase_merge"`
+	DeleteBranchOnMerge    bool   `json:"delete_branch_on_merge"`
+	AllowAutoMerge         bool   `json:"allow_auto_merge"`
+	HasWiki                bool   `json:"has_wiki"`
+	HasProjects            bool   `json:"has_projects"`
+	HasDiscussions         bool   `json:"has_discussions"`
+}
+
+// ErrSettingsHidden is returned by Settings when the token cannot
+// administer the repository: GitHub then omits the merge settings,
+// security_and_analysis and every ruleset's bypass list rather than
+// refusing, so reading on would report drift (or a clean bypass list) that
+// is only the token's blind spot.
+var ErrSettingsHidden = errors.New("the token cannot administer the repository, so GitHub hides its merge " +
+	"settings, security settings and ruleset bypass list; reading them needs a token with " +
+	"Administration: read on it (a fine-grained PAT or a GitHub App installation token), " +
+	"which a workflow's GITHUB_TOKEN is not on another repository")
+
+// Settings implements SettingsSource.
+func (g *GitHubSource) Settings() (*RepoSettings, error) {
+	m := &g.meta
+	if m.Permissions == nil || !m.Permissions.Admin {
+		return nil, ErrSettingsHidden
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	base := fmt.Sprintf("/repos/%s/%s", g.Owner, g.Repo)
+	s := &RepoSettings{
+		SquashMergeCommitTitle:       m.SquashMergeCommitTitle,
+		DependabotSecurityUpdates:    m.SecurityAndAnalysis["dependabot_security_updates"].Status,
+		SecretScanning:               m.SecurityAndAnalysis["secret_scanning"].Status,
+		SecretScanningPushProtection: m.SecurityAndAnalysis["secret_scanning_push_protection"].Status,
+		AllowSquashMerge:             m.AllowSquashMerge,
+		AllowMergeCommit:             m.AllowMergeCommit,
+		AllowRebaseMerge:             m.AllowRebaseMerge,
+		DeleteBranchOnMerge:          m.DeleteBranchOnMerge,
+		AllowAutoMerge:               m.AllowAutoMerge,
+		HasWiki:                      m.HasWiki,
+		HasProjects:                  m.HasProjects,
+		HasDiscussions:               m.HasDiscussions,
+	}
+	if m.License != nil {
+		s.License = m.License.SPDXID
+	}
+	var pvr struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := g.getJSON(ctx, base+"/private-vulnerability-reporting", &pvr); err != nil {
+		return nil, err
+	}
+	s.PrivateVulnerabilityReporting = pvr.Enabled
+	// 204 enabled, 404 disabled; anything else is a failure to look.
+	switch status, body, err := g.do(ctx, base+"/vulnerability-alerts", "application/vnd.github+json"); {
+	case err != nil:
+		return nil, err
+	case status == http.StatusNoContent:
+		s.VulnerabilityAlerts = true
+	case status != http.StatusNotFound:
+		return nil, fmt.Errorf("GET %s/vulnerability-alerts: %d: %.200s", base, status, body)
+	}
+	rulesets, err := g.defaultBranchRulesets(ctx, base, m.DefaultBranch)
+	if err != nil {
+		return nil, err
+	}
+	s.Rulesets = rulesets
+	return s, nil
+}
+
+// defaultBranchRulesets reads every active branch ruleset that applies to
+// branch, in full.
+func (g *GitHubSource) defaultBranchRulesets(ctx context.Context, base, branch string) ([]Ruleset, error) {
+	var out []Ruleset
+	var list []struct {
+		Target      string `json:"target"`
+		Enforcement string `json:"enforcement"`
+		ID          int64  `json:"id"`
+	}
+	if err := g.getJSON(ctx, base+"/rulesets?per_page=100&includes_parents=true", &list); err != nil {
+		return nil, err
+	}
+	if len(list) == 100 {
+		return nil, fmt.Errorf("%s: 100 rulesets or more; the listing may be partial", base)
+	}
+	for _, l := range list {
+		if l.Target != "branch" || l.Enforcement != "active" {
+			continue
+		}
+		var rs Ruleset
+		if err := g.getJSON(ctx, fmt.Sprintf("%s/rulesets/%d", base, l.ID), &rs); err != nil {
+			return nil, err
+		}
+		if rs.BypassActors == nil {
+			// Present (if empty) for an administrator; absent means hidden.
+			return nil, fmt.Errorf("%s/rulesets/%d: %w", base, l.ID, ErrSettingsHidden)
+		}
+		if appliesToBranch(rs.Conditions.RefName.Include, branch) {
+			out = append(out, rs)
+		}
+	}
+	return out, nil
+}
+
+// appliesToBranch reports whether a ruleset's ref_name include list names
+// the default branch. Excludes are not consulted: the baseline's ruleset
+// has none, and a default branch excluded from its own ruleset shows up as
+// "none" or as a rule set that is not the baseline's.
+func appliesToBranch(include []string, branch string) bool {
+	for _, p := range include {
+		if p == "~DEFAULT_BRANCH" || p == "~ALL" || p == "refs/heads/"+branch {
+			return true
+		}
+	}
+	return false
 }
 
 // NewGitHubSource resolves the default branch's head commit, authenticating
@@ -77,10 +211,8 @@ func NewGitHubSource(ctx context.Context, owner, repo string) (*GitHubSource, er
 		files:  map[string][]byte{},
 		token:  Token(),
 	}
-	var meta struct {
-		DefaultBranch string `json:"default_branch"`
-	}
-	if err := g.getJSON(ctx, fmt.Sprintf("/repos/%s/%s", owner, repo), &meta); err != nil {
+	meta := &g.meta
+	if err := g.getJSON(ctx, fmt.Sprintf("/repos/%s/%s", owner, repo), meta); err != nil {
 		return nil, err
 	}
 	var branch struct {
@@ -169,35 +301,6 @@ func (g *GitHubSource) getJSON(ctx context.Context, path string, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-func (g *GitHubSource) get(ctx context.Context, path, accept string) (body []byte, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, APIBase+path, http.NoBody)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", accept)
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if g.token != "" {
-		req.Header.Set("Authorization", "Bearer "+g.token)
-	}
-	resp, err := g.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if cerr := resp.Body.Close(); cerr != nil && err == nil {
-			err = cerr
-		}
-	}()
-	body, err = io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s: %.200s", path, resp.Status, body)
-	}
-	return body, nil
-}
-
 // LatestTag returns the highest vX.Y.Z tag of owner/repo and the commit it
 // names, or a zero Pin when there is none.
 func LatestTag(ctx context.Context, owner, repo string) (Pin, error) {
@@ -253,4 +356,39 @@ func semverLess(a, b [3]int) bool {
 		}
 	}
 	return false
+}
+
+func (g *GitHubSource) get(ctx context.Context, path, accept string) ([]byte, error) {
+	status, body, err := g.do(ctx, path, accept)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: %d %s: %.200s", path, status, http.StatusText(status), body)
+	}
+	return body, nil
+}
+
+// do is one authenticated GET; the caller decides what its status means.
+func (g *GitHubSource) do(ctx context.Context, path, accept string) (status int, body []byte, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, APIBase+path, http.NoBody)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Accept", accept)
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if g.token != "" {
+		req.Header.Set("Authorization", "Bearer "+g.token)
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}()
+	body, err = io.ReadAll(resp.Body)
+	return resp.StatusCode, body, err
 }

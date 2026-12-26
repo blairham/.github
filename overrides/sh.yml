@@ -141,3 +141,12 @@ overrides:
       explicit acknowledgement errcheck's default already accepts; complying
       would mean nolint comments, which is worse. check-type-assertions stays
       on.
+  - knob: ruleset.bypass-actors
+    value:
+      - actor-type: RepositoryRole
+        actor-id: 5
+        bypass-mode: always
+    reason: >-
+      Blair kept the maintainer bypass for now (2026-12-26). RepositoryRole 5
+      is the admin role; every other governed repository's ruleset has no
+      bypass actor.

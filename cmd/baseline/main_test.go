@@ -62,3 +62,59 @@ func TestExitCode(t *testing.T) {
 		t.Fatal("exit codes: want 0 clean, 1 drift, 2 any other error")
 	}
 }
+
+// A tree drift can read with a token that cannot administer the repository
+// (the weekly workflow's GITHUB_TOKEN): the files are still reported, the
+// settings are "could not look", and the run exits 2 — not 1, not 0.
+// Not parallel: it sets the package's API base and the environment.
+func TestDriftHiddenSettingsExitTwo(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/blairham/.github/tags":
+			_, _ = w.Write([]byte(`[]`))
+		case "/go":
+			_, _ = w.Write([]byte(`[{"version": "go1.27.4", "stable": true}]`))
+		case "/repos/blairham/tuikit":
+			_, _ = w.Write([]byte(`{"default_branch": "main"}`))
+		case "/repos/blairham/tuikit/branches/main":
+			_, _ = w.Write([]byte(`{"commit": {"sha": "abc"}}`))
+		case "/repos/blairham/tuikit/git/trees/abc":
+			_, _ = w.Write([]byte(`{"tree": [{"path": "go.mod", "type": "blob"}]}`))
+		case "/repos/blairham/tuikit/contents/go.mod":
+			_, _ = w.Write([]byte("module github.com/blairham/tuikit\n\ngo 1.27.4\n"))
+		default:
+			t.Errorf("unexpected GET %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	old := baseline.APIBase
+	baseline.APIBase = srv.URL
+	defer func() { baseline.APIBase = old }()
+	t.Setenv("GH_TOKEN", "test-token")
+
+	out := filepath.Join(t.TempDir(), "drift.md")
+	err := runDrift([]string{
+		"-root", "../..", "-repo", "tuikit", "-exit-code",
+		"-go-releases", srv.URL + "/go", "-o", out,
+	})
+	if code := exitCode(err); code != 2 {
+		t.Fatalf("exit code %d (err %v), want 2", code, err)
+	}
+	b, rerr := os.ReadFile(out) //nolint:gosec // the test's own temp file
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	report := string(b)
+	for _, want := range []string{
+		"**1 of 1** repositories drift", // its files really are missing
+		"SETTINGS NOT CHECKED for 1 of 1",
+		"| could not look |",
+		"**COULD NOT LOOK** repository settings and ruleset",
+		"Administration: read",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report lacks %q:\n%s", want, report)
+		}
+	}
+}

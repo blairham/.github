@@ -30,17 +30,25 @@ type Check struct {
 
 // RepoResult is everything drift found in one repository.
 type RepoResult struct {
-	Err       error
-	Repo      string
-	Commit    string
-	Files     []FileResult
-	Checks    []Check
-	Overrides []Override
+	Err error
+	// SettingsErr is why the repository's settings and ruleset could not
+	// be read. The tree may still have been checked; the settings say
+	// nothing either way, and the run exits 2.
+	SettingsErr error
+	Repo        string
+	Commit      string
+	Files       []FileResult
+	Checks      []Check
+	Overrides   []Override
 }
 
 // Failed reports whether the repository could not be checked at all — a
 // fetch or render error. A failed check says nothing about drift either way.
 func (r *RepoResult) Failed() bool { return r.Err != nil }
+
+// SettingsFailed reports whether the tree was checked but the repository's
+// settings could not be read.
+func (r *RepoResult) SettingsFailed() bool { return r.Err == nil && r.SettingsErr != nil }
 
 // Drifted reports whether anything in the repository departs from the
 // baseline beyond its reasoned overrides. A repository that could not be
@@ -150,6 +158,17 @@ func CheckRepo(root, repo string, src Source, groups []Group, t Targets) *RepoRe
 		r.Files = append(r.Files, res)
 	}
 	r.Checks = structuralChecks(src, &knobs, t)
+	ss, ok := src.(SettingsSource)
+	if !ok {
+		r.SettingsErr = errors.New("this source has no repository settings to read")
+		return r
+	}
+	settings, err := ss.Settings()
+	if err != nil {
+		r.SettingsErr = err
+		return r
+	}
+	r.Checks = append(r.Checks, settingsChecks(settings, src, &knobs)...)
 	return r
 }
 
@@ -291,9 +310,12 @@ func pinCheck(name, content string, re *regexp.Regexp, pin Pin) Check {
 	return Check{Name: name, OK: true, Detail: at}
 }
 
+// noneDetail is what a check says when there is nothing to name.
+const noneDetail = "none"
+
 func orNone(s string) string {
 	if s == "" {
-		return "none"
+		return noneDetail
 	}
 	return s
 }
@@ -315,8 +337,11 @@ const (
 func Report(results []*RepoResult, baselineSHA string, t Targets, runURL string, diffs bool) string {
 	pin := t.Pin
 	var sb strings.Builder
-	drifted, failed := 0, 0
+	drifted, failed, unseen := 0, 0, 0
 	for _, r := range results {
+		if r.SettingsFailed() {
+			unseen++
+		}
 		switch {
 		case r.Failed():
 			failed++
@@ -339,6 +364,11 @@ func Report(results []*RepoResult, baselineSHA string, t Targets, runURL string,
 		fmt.Fprintf(&sb, "**CHECK FAILED for %d of %d** repositories: they could not be checked, so this "+
 			"report says nothing about them — not that they drift, not that they are in sync.\n\n", failed, len(results))
 	}
+	if unseen > 0 {
+		fmt.Fprintf(&sb, "**SETTINGS NOT CHECKED for %d of %d** repositories: drift could not look at their "+
+			"repository settings or ruleset, so this report says nothing about those — not that they drift, "+
+			"not that they are in sync. Their files and other checks are reported below.\n\n", unseen, len(results))
+	}
 	sb.WriteString("Files are compared byte for byte with what `make sync` would render; ")
 	sb.WriteString("an override in `overrides/<repo>.yml` is listed with its reason, as **staged** ")
 	sb.WriteString("(a `-pending` list meant to shrink to empty) or as a **permanent** exception.\n")
@@ -354,12 +384,12 @@ func Report(results []*RepoResult, baselineSHA string, t Targets, runURL string,
 
 func writeSummaryTable(sb *strings.Builder, results []*RepoResult) {
 	sb.WriteString(
-		"\n| Repository | Files drifted | Files missing | Checks failing | Staged (pending) | Permanent exceptions |\n",
+		"\n| Repository | Files drifted | Files missing | Checks failing | Staged (pending) | Permanent exceptions | Settings |\n",
 	)
-	sb.WriteString("|---|---|---|---|---|---|\n")
+	sb.WriteString("|---|---|---|---|---|---|---|\n")
 	for _, r := range results {
 		if r.Err != nil {
-			fmt.Fprintf(sb, "| %s | check failed | | | | |\n", r.Repo)
+			fmt.Fprintf(sb, "| %s | check failed | | | | | |\n", r.Repo)
 			continue
 		}
 		nd, nm, nc := 0, 0, 0
@@ -377,7 +407,11 @@ func writeSummaryTable(sb *strings.Builder, results []*RepoResult) {
 			}
 		}
 		staged, permanent := SplitOverrides(r.Overrides)
-		fmt.Fprintf(sb, "| %s | %d | %d | %d | %d | %d |\n", r.Repo, nd, nm, nc, len(staged), len(permanent))
+		settings := "checked"
+		if r.SettingsErr != nil {
+			settings = "could not look"
+		}
+		fmt.Fprintf(sb, "| %s | %d | %d | %d | %d | %d | %s |\n", r.Repo, nd, nm, nc, len(staged), len(permanent), settings)
 	}
 }
 
@@ -407,6 +441,9 @@ func writeRepoSection(sb *strings.Builder, r *RepoResult, diffs bool) {
 			mark = markDrift
 		}
 		fmt.Fprintf(sb, "- %s %s — %s\n", mark, c.Name, c.Detail)
+	}
+	if r.SettingsErr != nil {
+		fmt.Fprintf(sb, "- **COULD NOT LOOK** repository settings and ruleset (not drift, not clean): %v\n", r.SettingsErr)
 	}
 	staged, permanent := SplitOverrides(r.Overrides)
 	writeOverrides(sb, "Staged — pending adoption, meant to shrink to empty", staged)
