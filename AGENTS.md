@@ -168,14 +168,20 @@ approvals, review threads resolved, squash only), `required_linear_history`,
 `.github/workflows/pr-title.yml` (repository-specific checks beyond those are
 fine). `squash_merge_commit_message` is deliberately not compared. GitHub
 hides merge settings, `security_and_analysis` and bypass lists from a token
-that cannot administer the repository instead of refusing, so drift reads
-them only when the repository's `permissions.admin` is true; otherwise the
-repository's settings are **COULD NOT LOOK** (its files are still reported)
-and the run exits 2. A workflow's `GITHUB_TOKEN` cannot administer another
+that cannot administer the repository instead of refusing, so drift never
+reads a missing field as a value: with neither admin nor Administration: read
+the repository's settings are **COULD NOT LOOK** (its files are still
+reported) and the run exits 2. A workflow's `GITHUB_TOKEN` cannot administer another
 repository, so the weekly run reads through the read-only `blairham-drift`
 GitHub App (Administration and Contents read, installed on all repositories):
 `drift.yml` mints its token from the `DRIFT_APP_CLIENT_ID` variable and the
-`DRIFT_APP_PRIVATE_KEY` secret. A repository the App is not installed on comes
+`DRIFT_APP_PRIVATE_KEY` secret. Administration: read is not admin: REST still
+hides the merge settings and each ruleset's bypass list from it, so for a
+read-only token drift reads the merge and feature settings through GraphQL
+and compares each ruleset's bypass-actor **count** with the override (who
+they are stays hidden, and the report says so). An admin token is still
+checked in full. A token without Administration: read (no
+`security_and_analysis`), or a repository the App is not installed on, comes
 back COULD NOT LOOK, not clean.
 
 ## Repository-specific jobs: `needs: changes`, not `needs: ci`
