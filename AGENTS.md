@@ -172,8 +172,11 @@ that cannot administer the repository instead of refusing, so drift reads
 them only when the repository's `permissions.admin` is true; otherwise the
 repository's settings are **COULD NOT LOOK** (its files are still reported)
 and the run exits 2. A workflow's `GITHUB_TOKEN` cannot administer another
-repository: the weekly run needs a token with Administration: read on every
-governed repository to check settings.
+repository, so the weekly run reads through the read-only `blairham-drift`
+GitHub App (Administration and Contents read, installed on all repositories):
+`drift.yml` mints its token from the `DRIFT_APP_CLIENT_ID` variable and the
+`DRIFT_APP_PRIVATE_KEY` secret. A repository the App is not installed on comes
+back COULD NOT LOOK, not clean.
 
 ## Repository-specific jobs: `needs: changes`, not `needs: ci`
 
