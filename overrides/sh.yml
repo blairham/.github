@@ -30,7 +30,6 @@ overrides:
       - goconst
       - revive
       - contextcheck
-      - rowserrcheck
       - sqlclosecheck
       - errname
       - errorlint
