@@ -153,6 +153,28 @@ passing; `ci.yml` calls `go-ci.yml` and
 commit with `# <tag>` (an older pin is drift); no other workflow runs
 GoReleaser; `CHANGELOG.md` exists unless `release.notes: generated`.
 
+**Repository settings and the `main` ruleset** are checked too
+(`internal/baseline/settings.go`): squash merges only, with the PR title as
+the commit title, branches deleted on merge, no auto-merge; wiki and projects
+off, discussions on; Dependabot security updates, secret scanning and push
+protection, private vulnerability reporting and vulnerability alerts on;
+license Apache-2.0. Exactly one active ruleset applies to the default branch,
+with exactly the rules `deletion`, `non_fast_forward`, `pull_request` (0
+approvals, review threads resolved, squash only), `required_linear_history`,
+`required_signatures` and `required_status_checks`; no bypass actors unless
+`ruleset.bypass-actors` names them exactly; and required checks including
+`CI / Pre-commit`, `CI / Detect changed files`, `CI / Build and test
+(ubuntu-latest)`, `Analyze`, and `PR title` where the repository has
+`.github/workflows/pr-title.yml` (repository-specific checks beyond those are
+fine). `squash_merge_commit_message` is deliberately not compared. GitHub
+hides merge settings, `security_and_analysis` and bypass lists from a token
+that cannot administer the repository instead of refusing, so drift reads
+them only when the repository's `permissions.admin` is true; otherwise the
+repository's settings are **COULD NOT LOOK** (its files are still reported)
+and the run exits 2. A workflow's `GITHUB_TOKEN` cannot administer another
+repository: the weekly run needs a token with Administration: read on every
+governed repository to check settings.
+
 ## Repository-specific jobs: `needs: changes`, not `needs: ci`
 
 `needs: ci` makes a job wait for pre-commit and build/test before it starts

@@ -196,8 +196,12 @@ func runDrift(args []string) error {
 	if err := writeReports(results, *sha, targets, *runURL, *out, *diffsOut); err != nil {
 		return err
 	}
-	drifted, failed := 0, 0
+	drifted, failed, unseen := 0, 0, 0
 	for _, r := range results {
+		if r.SettingsFailed() {
+			unseen++
+			fmt.Fprintf(os.Stderr, "%s: SETTINGS NOT CHECKED: %v\n", r.Repo, r.SettingsErr)
+		}
 		switch {
 		case r.Failed():
 			failed++
@@ -211,6 +215,9 @@ func runDrift(args []string) error {
 	// happened: exit 2, the tool-error status, never 1 (drift) or 0.
 	if failed > 0 {
 		return fmt.Errorf("%d of %d repositories could not be checked", failed, len(results))
+	}
+	if unseen > 0 {
+		return fmt.Errorf("%d of %d repositories' settings could not be read", unseen, len(results))
 	}
 	if *exitCode && drifted > 0 {
 		return exitError(1)

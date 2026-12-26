@@ -52,6 +52,9 @@ type Knobs struct {
 	// RenovateDockerIgnore are update types Renovate must not propose for a
 	// docker image, wherever it is referenced (Dockerfile, workflow services).
 	RenovateDockerIgnore []DockerIgnore
+	// RulesetBypassActors are who may bypass the default branch's ruleset.
+	// The baseline is nobody; drift requires the live list to equal this.
+	RulesetBypassActors []BypassActor
 	// GolangciConcurrency is .golangci.yml's run.concurrency.
 	GolangciConcurrency int
 	// PreCommitGolangciLint keeps the golangci-lint hooks in
@@ -128,6 +131,15 @@ var (
 		"patch":  true,
 		"digest": true,
 	}
+)
+
+// The values GitHub's ruleset API takes for a bypass actor.
+var (
+	bypassActorTypes = map[string]bool{
+		"Integration": true, "OrganizationAdmin": true, "RepositoryRole": true,
+		"Team": true, "DeployKey": true,
+	}
+	bypassModes = map[string]bool{"always": true, rulePullRequest: true, "exempt": true}
 )
 
 var settingKey = regexp.MustCompile(`^(govet\.[a-z]+|errcheck\.[a-z-]+)$`)
@@ -362,6 +374,28 @@ var knobSpecs = map[string]knobSpec{
 		doc: "false drops the go-vulncheck hook",
 		apply: func(k *Knobs, v *yaml.Node) error {
 			return strict(v, &k.PreCommitGoVulncheck)
+		},
+	},
+	"ruleset.bypass-actors": {
+		doc: "who may bypass the default branch's ruleset (baseline nobody): [{actor-type, actor-id?, bypass-mode}]",
+		apply: func(k *Knobs, v *yaml.Node) error {
+			var l []BypassActor
+			if err := strict(v, &l); err != nil {
+				return err
+			}
+			if len(l) == 0 {
+				return errors.New("ruleset.bypass-actors: empty list; drop the override instead")
+			}
+			for i, b := range l {
+				if !bypassActorTypes[b.ActorType] {
+					return fmt.Errorf("ruleset.bypass-actors[%d]: unknown actor-type %q", i, b.ActorType)
+				}
+				if !bypassModes[b.BypassMode] {
+					return fmt.Errorf("ruleset.bypass-actors[%d]: unknown bypass-mode %q", i, b.BypassMode)
+				}
+			}
+			k.RulesetBypassActors = l
+			return nil
 		},
 	},
 	"renovate.docker-ignore": {
