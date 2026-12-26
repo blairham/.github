@@ -161,8 +161,11 @@ protection, private vulnerability reporting and vulnerability alerts on;
 license Apache-2.0. Exactly one active ruleset applies to the default branch,
 with exactly the rules `deletion`, `non_fast_forward`, `pull_request` (0
 approvals, review threads resolved, squash only), `required_linear_history`,
-`required_signatures` and `required_status_checks`; no bypass actors unless
-`ruleset.bypass-actors` names them exactly; and required checks including
+`required_signatures` and `required_status_checks`; branches required to be up
+to date before merging (`strict_required_status_checks_policy`, an OpenSSF
+Scorecard Branch-Protection requirement) unless `ruleset.up-to-date: false`; no
+bypass actors unless `ruleset.bypass-actors` names them exactly; and required
+checks including
 `CI / Pre-commit`, `CI / Detect changed files`, `CI / Build and test
 (ubuntu-latest)`, `Analyze`, and `PR title` where the repository has
 `.github/workflows/pr-title.yml` (repository-specific checks beyond those are
