@@ -294,14 +294,16 @@ jobs:
             echo "args=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ ! -f CHANGELOG.md ]; then
-            echo "::error::release-notes is 'changelog' but there is no CHANGELOG.md"
-            exit 1
-          fi
+          # A snapshot publishes no notes, so it needs no CHANGELOG.md: a
+          # repository can dry-run its release before its first one exists.
           if [ "$SNAPSHOT" = true ]; then
             echo "::notice::snapshot: not extracting notes for $TAG"
             echo "args=" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [ ! -f CHANGELOG.md ]; then
+            echo "::error::release-notes is 'changelog' but there is no CHANGELOG.md"
+            exit 1
           fi
           version="${TAG#v}"
           # A section starts at `## [X.Y.Z]` (Keep a Changelog, and
