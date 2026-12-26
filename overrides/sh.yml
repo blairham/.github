@@ -46,7 +46,6 @@ overrides:
       - gocyclo
       - thelper
       - tparallel
-      - testableexamples
       - importas
       - interfacebloat
       - wastedassign
