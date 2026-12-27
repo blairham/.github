@@ -31,7 +31,6 @@ overrides:
       - sqlclosecheck
       - errorlint
       - forcetypeassert
-      - prealloc
       - sloglint
       - nestif
       - funlen
