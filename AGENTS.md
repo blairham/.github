@@ -93,7 +93,10 @@ every repository extends (`github>blairham/.github//renovate/default.json5`,
 unpinned): monthly schedule, `build(deps):` titles, `gomodTidy`, OSV security
 PRs outside the schedule, the `codeql-action` and `blairham-github` groups, and
 the Go toolchain rules (minors off; patches of the go directive,
-`.tool-versions` and the golang image as one `go toolchain` PR). A preset
+`.tool-versions` and the golang image as one `go toolchain` PR), and
+`customManagers:githubActionsVersions`, which bumps a `*_VERSION` key in a
+workflow or action file under a `# renovate: datasource=<ds> depName=<name>`
+line (for a version pinned outside `uses:`, such as a `go run pkg@version`). A preset
 change reaches every repository on Renovate's next run with no re-sync, so
 treat it as a change to all of them. The rendered `.github/renovate.json5`
 holds only the derived groups and `renovate.docker-ignore` overrides. drift
