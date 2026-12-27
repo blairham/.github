@@ -66,11 +66,19 @@ on:
         description: GoReleaser config path; empty uses GoReleaser's default lookup (.goreleaser.yaml).
         type: string
         default: ''
+      goreleaser-version:
+        description: >-
+          Release of blairham/goreleaser to run (builder goreleaser only), as
+          go-release.yml does: the maintained fork with `homebrew_bottles:`,
+          downloaded and verified by .github/actions/goreleaser. Empty runs
+          the official GoReleaser. goreleaser-ref, when set, wins.
+        type: string
+        default: v2.21.0-bh.1
       goreleaser-ref:
         description: >-
-          Full commit SHA of blairham/goreleaser to build and run instead of
-          the official release (builder goreleaser only), for configs that use
-          `homebrew_bottles:`. Empty uses the official GoReleaser.
+          Full commit SHA of blairham/goreleaser to build and run (builder
+          goreleaser only), for trying an unreleased fork commit. Empty uses
+          goreleaser-version.
         type: string
         default: ''
 
@@ -142,7 +150,7 @@ jobs:
       # No secrets: a snapshot signs, notarizes and publishes nothing (the
       # notarize block self-disables without MACOS_SIGN_P12).
       - name: Build with GoReleaser
-        if: inputs.run && inputs.builder == 'goreleaser' && inputs.goreleaser-ref == ''
+        if: inputs.run && inputs.builder == 'goreleaser' && inputs.goreleaser-ref == '' && inputs.goreleaser-version == ''
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
@@ -150,13 +158,21 @@ jobs:
           args: >-
             release --clean --snapshot --skip=publish,sign
             ${{ inputs.goreleaser-config != '' && format('--config {0}', inputs.goreleaser-config) || '' }}
+      # As go-release.yml: the released fork, verified against its signed
+      # checksums, pinned by a commit of this repository (a reusable
+      # workflow's `./` resolves in the caller's checkout).
+      - name: Install GoReleaser from a blairham/goreleaser release
+        id: fork-release
+        if: inputs.run && inputs.builder == 'goreleaser' && inputs.goreleaser-ref == '' && inputs.goreleaser-version != ''
+        uses: blairham/.github/.github/actions/goreleaser@7b936e872951ebef797f2d1f32496ff6d076f7d3
+        with:
+          version: ${{ inputs.goreleaser-version }}
       # Same as go-release.yml: a pinned fork, fetched outside the workspace
       # so GoReleaser's dirty-tree check stays green.
-      - name: Build with GoReleaser (blairham/goreleaser)
+      - name: Build GoReleaser from blairham/goreleaser
         if: inputs.run && inputs.builder == 'goreleaser' && inputs.goreleaser-ref != ''
         env:
           REF: ${{ inputs.goreleaser-ref }}
-          CONFIG: ${{ inputs.goreleaser-config }}
           GOTOOLCHAIN: auto
         run: |
           set -euo pipefail
@@ -166,9 +182,17 @@ jobs:
           git -C "$src" fetch -q --depth 1 https://github.com/blairham/goreleaser.git "$REF"
           git -C "$src" checkout -q FETCH_HEAD
           go build -C "$src" -trimpath -o "$RUNNER_TEMP/goreleaser" .
+      - name: Build with GoReleaser (blairham/goreleaser)
+        if: inputs.run && inputs.builder == 'goreleaser' && (inputs.goreleaser-ref != '' || inputs.goreleaser-version != '')
+        env:
+          # Built from goreleaser-ref, or installed from goreleaser-version.
+          GORELEASER: ${{ steps.fork-release.outputs.path || format('{0}/goreleaser', runner.temp) }}
+          CONFIG: ${{ inputs.goreleaser-config }}
+        run: |
+          set -euo pipefail
           args=(release --clean --snapshot --skip=publish,sign)
           if [ -n "$CONFIG" ]; then args+=(--config "$CONFIG"); fi
-          "$RUNNER_TEMP/goreleaser" "${args[@]}"
+          "$GORELEASER" "${args[@]}"
       # A config with no dockers_v2 would build no image and pass anyway.
       - name: Confirm images were built
         if: inputs.run && inputs.builder == 'goreleaser'

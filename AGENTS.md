@@ -49,6 +49,9 @@ public Go repositories (the list is `repos.yml`). Two things live here:
      docker` (buildx on the Dockerfile's targets) or `builder: goreleaser`
      (a GoReleaser snapshot, building exactly the images a tag pushes, with
      no Go toolchain image pulled). It fails a snapshot that built no image.
+     Its GoReleaser is chosen as in go-release.yml: `goreleaser-version`
+     (the released fork, by default), `goreleaser-ref`, or official when
+     `goreleaser-version` is empty.
    - `.github/workflows/go-chart.yml` — publish and sign Helm charts.
    Scorecard and CodeQL are deliberately **not** reusable: they are synced
    files, because Scorecard's `publish_results` only accepts a workflow that
