@@ -69,8 +69,10 @@ linters:
     # Code complexity
     - nestif # Reports deeply nested if statements
     - funlen # Reports overly long functions
+    # gocognit is the complexity linter; gocyclo is not run beside it: it
+    # counts branches, which gocognit measures better (it weights nesting and
+    # does not penalize a flat switch), so the two report the same functions.
     - gocognit # Reports high cognitive complexity
-    - gocyclo # Reports high cyclomatic complexity
 
     # Testing
     - thelper # Detects test helpers not starting with t.Helper()
@@ -103,7 +105,6 @@ linters:
           - gocritic
           - funlen
           - gocognit
-          - gocyclo
           - nestif
           - goconst # test fixtures legitimately repeat literals (JSON, expected values)
           - noctx # httptest.NewRequest et al. are test-only, not real HTTP calls
@@ -151,9 +152,6 @@ linters:
         - [% . %]
 [%- end %]
 [%- end %]
-
-    gocyclo:
-      min-complexity: [% threshold "gocyclo.min-complexity" 15 %]
 
     gocognit:
       min-complexity: [% threshold "gocognit.min-complexity" 20 %]

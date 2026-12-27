@@ -158,9 +158,13 @@ the setting off with a comment naming the override file.
 `golangci.linters-pending`: each entry is `{name, reason}`, the linter leaves
 `linters.enable` and its reason is rendered as a comment there; a linter may
 not be both pending and off. `golangci.thresholds` replaces the complexity
-thresholds (`gocyclo`/`gocognit`/`nestif` `.min-complexity`, `funlen.lines`,
+thresholds (`gocognit`/`nestif` `.min-complexity`, `funlen.lines`,
 `funlen.statements`), rendered with the baseline's value beside it; a value
-equal to the baseline's is refused.
+equal to the baseline's is refused. gocognit is the baseline's complexity
+linter and gocyclo is not in it: gocyclo counts branches, which gocognit
+measures better (it weights nesting and does not penalize a flat switch), so
+running both reported the same functions twice (approved by the maintainer
+2026-12-27).
 
 Structural checks `drift` also runs: go.mod `go` and `.tool-versions`
 `golang` both equal the **latest published patch** of `GoMinor` (1.27),
