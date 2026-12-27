@@ -179,7 +179,9 @@ jobs:
           for tag in arm64_monterey monterey arm64_linux x86_64_linux; do
             bottle="$(ls dist/homebrew_bottles/baseline-fixture-*."$tag".bottle.tar.gz)"
             sum="$(sha256sum "$bottle" | cut -d' ' -f1)"
-            grep -q "$tag: \"$sum\"" "$formula" || { echo "::error::$tag bottle sha256 not in formula"; exit 1; }
+            # The formula aligns the bottle tags as brew style does, so a
+            # short tag is followed by padding.
+            grep -qE "[ ,]$tag: +\"$sum\"" "$formula" || { echo "::error::$tag bottle sha256 not in formula"; exit 1; }
             grep -q "$sum  $(basename "$bottle")" dist/checksums.txt || { echo "::error::$tag bottle missing from checksums.txt"; exit 1; }
             tar tzf "$bottle" | grep -qE '^baseline-fixture/[^/]+/bin/baseline$' || { echo "::error::$tag bottle layout"; exit 1; }
             n=$((n + 1))
