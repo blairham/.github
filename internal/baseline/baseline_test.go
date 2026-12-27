@@ -694,6 +694,121 @@ func TestSettingsRender(t *testing.T) {
 	}
 }
 
+func TestLintersOffRender(t *testing.T) {
+	t.Parallel()
+	src := memSource{"go.mod": testGoMod}
+	base := string(renderFor(t, src, "overrides: []\n")[".golangci.yml"])
+	for _, l := range []string{"goconst", "tparallel"} {
+		if !regexp.MustCompile(`(?m)^    - ` + l + `\b`).MatchString(base) {
+			t.Fatalf("the baseline lacks %s; the test below would prove nothing", l)
+		}
+	}
+	gc := string(renderFor(t, src, `overrides:
+  - knob: golangci.linters-off
+    reason: r
+    value:
+      - name: goconst
+        reason: The repeated strings are the domain's own vocabulary.
+      - name: tparallel
+        reason: Tests use t.Setenv.
+  - knob: golangci.linters-pending
+    value: [funlen]
+    reason: r
+`)[".golangci.yml"])
+	for _, l := range []string{"goconst", "tparallel", "funlen"} {
+		if regexp.MustCompile(`(?m)^    - ` + l + `\b`).MatchString(gc) {
+			t.Errorf("%s still enabled", l)
+		}
+	}
+	for _, want := range []string{
+		"    # Off here for good — overrides/example.yml:\n",
+		"    #   goconst: The repeated strings are the domain's own vocabulary.\n",
+		"    #   tparallel: Tests use t.Setenv.\n",
+		"    #   funlen\n",
+		"    goconst:\n", // settings stay; only the enable entry goes
+	} {
+		if !strings.Contains(gc, want) {
+			t.Errorf("missing %q in:\n%s", want, gc)
+		}
+	}
+}
+
+func TestLintersOffRefused(t *testing.T) {
+	t.Parallel()
+	for name, doc := range map[string]string{
+		"no reason":   "  - knob: golangci.linters-off\n    reason: r\n    value: [{name: goconst}]\n",
+		"twice":       "  - knob: golangci.linters-off\n    reason: r\n    value: [{name: goconst, reason: a}, {name: goconst, reason: b}]\n",
+		"empty":       "  - knob: golangci.linters-off\n    reason: r\n    value: []\n",
+		"bare name":   "  - knob: golangci.linters-off\n    reason: r\n    value: [goconst]\n",
+		"not a name":  "  - knob: golangci.linters-off\n    reason: r\n    value: [{name: Go-Const, reason: a}]\n",
+		"bad key":     "  - knob: golangci.thresholds\n    reason: r\n    value: {gocognit.max: 30}\n",
+		"not counted": "  - knob: golangci.thresholds\n    reason: r\n    value: {funlen.lines: 0}\n",
+		"empty map":   "  - knob: golangci.thresholds\n    reason: r\n    value: {}\n",
+	} {
+		ovs, err := ParseOverrides([]byte("overrides:\n" + doc))
+		if err == nil {
+			_, err = ApplyOverrides(ovs)
+		}
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// Refused at render: a linter the baseline lacks, one both pending and
+	// off, and a threshold equal to the baseline's own.
+	for name, doc := range map[string]string{
+		"not in baseline": "  - knob: golangci.linters-off\n    reason: r\n    value: [{name: wsl, reason: a}]\n",
+		"pending and off": "  - knob: golangci.linters-off\n    reason: r\n    value: [{name: funlen, reason: a}]\n" +
+			"  - knob: golangci.linters-pending\n    reason: r\n    value: [funlen]\n",
+		"baseline value": "  - knob: golangci.thresholds\n    reason: r\n    value: {funlen.lines: 80}\n",
+	} {
+		ovs, err := ParseOverrides([]byte("overrides:\n" + doc))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		groups, err := LoadGroups(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := GatherFacts("example", memSource{"go.mod": testGoMod}, groups)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Knobs, err = ApplyOverrides(ovs); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, err := Render(root, &f); err == nil {
+			t.Errorf("%s: rendered", name)
+		}
+	}
+}
+
+func TestThresholdsRender(t *testing.T) {
+	t.Parallel()
+	src := memSource{"go.mod": testGoMod}
+	base := string(renderFor(t, src, "overrides: []\n")[".golangci.yml"])
+	for _, want := range []string{"    gocognit:\n      min-complexity: 20\n", "      lines: 80\n      statements: 50\n"} {
+		if !strings.Contains(base, want) {
+			t.Fatalf("baseline lacks %q; the check below would prove nothing", want)
+		}
+	}
+	gc := string(renderFor(t, src, `overrides:
+  - knob: golangci.thresholds
+    reason: r
+    value:
+      gocognit.min-complexity: 45
+      funlen.statements: 90
+`)[".golangci.yml"])
+	for _, want := range []string{
+		"    gocognit:\n      min-complexity: 45 # baseline 20; overrides/example.yml\n",
+		"      lines: 80\n      statements: 90 # baseline 50; overrides/example.yml\n",
+		"    nestif:\n      min-complexity: 5\n",
+	} {
+		if !strings.Contains(gc, want) {
+			t.Errorf("missing %q in:\n%s", want, gc)
+		}
+	}
+}
+
 func TestReportSplitsStagedFromPermanent(t *testing.T) {
 	t.Parallel()
 	ovs, err := ParseOverrides([]byte(`overrides:

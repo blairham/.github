@@ -141,6 +141,13 @@ visible. `golangci.settings-pending` and `golangci.settings-off` take the
 same closed set of keys — `govet.<analyzer>` for each analyzer the baseline
 enables, `errcheck.check-blank`, `errcheck.check-type-assertions` — and render
 the setting off with a comment naming the override file.
+`golangci.linters-off` is the permanent counterpart of
+`golangci.linters-pending`: each entry is `{name, reason}`, the linter leaves
+`linters.enable` and its reason is rendered as a comment there; a linter may
+not be both pending and off. `golangci.thresholds` replaces the complexity
+thresholds (`gocyclo`/`gocognit`/`nestif` `.min-complexity`, `funlen.lines`,
+`funlen.statements`), rendered with the baseline's value beside it; a value
+equal to the baseline's is refused.
 
 Structural checks `drift` also runs: go.mod `go` and `.tool-versions`
 `golang` both equal the **latest published patch** of `GoMinor` (1.27),

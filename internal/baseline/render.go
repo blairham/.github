@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -61,7 +62,20 @@ func Render(root string, f *Facts) (map[string][]byte, error) {
 		}
 		return ""
 	}
+	// thresholds records each threshold the template asks for, with the
+	// baseline's value, so an override naming one it never asks for, or
+	// repeating the baseline's value, is refused below.
+	thresholds := map[string]int{}
 	fm := template.FuncMap{
+		// threshold renders a complexity threshold: the baseline's value, or
+		// the override's with the baseline's beside it.
+		"threshold": func(key string, def int) string {
+			thresholds[key] = def
+			if n, ok := f.Knobs.GolangciThresholds[key]; ok {
+				return fmt.Sprintf("%d # baseline %d; overrides/%s.yml", n, def, f.Repo)
+			}
+			return strconv.Itoa(def)
+		},
 		"comment":        comment,
 		"jsComment":      jsComment,
 		"renovateNames":  renovateNames,
@@ -124,6 +138,15 @@ func Render(root string, f *Facts) (map[string][]byte, error) {
 			return nil, fmt.Errorf("golangci settings: %q is both pending and off", k)
 		}
 	}
+	for _, k := range slices.Sorted(maps.Keys(f.Knobs.GolangciThresholds)) {
+		def, ok := thresholds[k]
+		switch {
+		case !ok:
+			return nil, fmt.Errorf("golangci.thresholds: %q is not a baseline threshold", k)
+		case def == f.Knobs.GolangciThresholds[k]:
+			return nil, fmt.Errorf("golangci.thresholds: %s is %d, the baseline's own value", k, def)
+		}
+	}
 	return out, nil
 }
 
@@ -150,6 +173,9 @@ func renderOne(root string, file File, f *Facts, fm template.FuncMap) ([]byte, e
 			return nil, err
 		}
 		if b, err = dropPending(b, "formatters:", f.Repo, f.Knobs.GolangciFormattersPending); err != nil {
+			return nil, err
+		}
+		if b, err = dropOff(b, f.Repo, f.Knobs.GolangciLintersPending, f.Knobs.GolangciLintersOff); err != nil {
 			return nil, err
 		}
 	}
@@ -242,26 +268,52 @@ func dropPending(b []byte, section, repo string, pending []string) ([]byte, erro
 	if len(pending) == 0 {
 		return b, nil
 	}
-	what := strings.TrimSuffix(section, ":")
-	removed := map[string]bool{}
-	kept := walkEnable(strings.SplitAfter(string(b), "\n"), section, func(name string) bool {
-		if name != "" && slices.Contains(pending, name) {
-			removed[name] = true
-			return false
-		}
-		return true
-	})
-	for _, p := range pending {
-		if !removed[p] {
-			return nil, fmt.Errorf(".golangci.yml: pending %s entry %q is not in the baseline's %s.enable", what, p, what)
-		}
-	}
 	note := []string{
 		"    # Not yet enabled here — overrides/" + repo + ".yml says why. Adopt one\n",
 		"    # per pull request and shrink that list:\n",
 	}
 	for _, p := range pending {
 		note = append(note, "    #   "+p+"\n")
+	}
+	return dropNames(b, section, "pending", pending, note)
+}
+
+// dropOff removes the linters a repository has turned off for good from the
+// enable list, with each one's reason in a comment where it would have been.
+// A linter cannot be both pending and off: one list says it is coming, the
+// other that it is not.
+func dropOff(b []byte, repo string, pending []string, off []OffLinter) ([]byte, error) {
+	if len(off) == 0 {
+		return b, nil
+	}
+	names := make([]string, 0, len(off))
+	note := []string{"    # Off here for good — overrides/" + repo + ".yml:\n"}
+	for _, o := range off {
+		if slices.Contains(pending, o.Name) {
+			return nil, fmt.Errorf(".golangci.yml: linter %q is both pending and off", o.Name)
+		}
+		names = append(names, o.Name)
+		note = append(note, wrapComment("    #   ", o.Name+": "+o.Reason)+"\n")
+	}
+	return dropNames(b, "linters:", "off", names, note)
+}
+
+// dropNames removes names from a section's enable list and inserts note at
+// the top of that list, failing if any name was not there to remove.
+func dropNames(b []byte, section, kind string, names, note []string) ([]byte, error) {
+	what := strings.TrimSuffix(section, ":")
+	removed := map[string]bool{}
+	kept := walkEnable(strings.SplitAfter(string(b), "\n"), section, func(name string) bool {
+		if name != "" && slices.Contains(names, name) {
+			removed[name] = true
+			return false
+		}
+		return true
+	})
+	for _, p := range names {
+		if !removed[p] {
+			return nil, fmt.Errorf(".golangci.yml: %s %s entry %q is not in the baseline's %s.enable", kind, what, p, what)
+		}
 	}
 	i := slices.Index(kept, section+"\n")
 	if i < 0 {

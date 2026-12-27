@@ -23,16 +23,41 @@ overrides:
       landing only once the whole tree is clean under it. This list starts as
       every baseline linter sh does not run yet and shrinks to empty.
     value:
-      - goconst
       - revive
-      - contextcheck
-      - sqlclosecheck
-      - sloglint
       - nestif
       - funlen
       - gocognit
-      - gocyclo
-      - tparallel
+  - knob: golangci.linters-off
+    reason: >-
+      Baseline linters sh does not run, each decided by the maintainer on
+      2026-12-27 (blairham/sh#6351) with the reason beside it.
+    ref: https://github.com/blairham/sh/issues/6351
+    value:
+      - name: goconst
+        reason: >-
+          Its 861 findings are the shell's own vocabulary (builtin, option and
+          signal names in dispatch tables); constants would hurt readability.
+      - name: tparallel
+        reason: >-
+          Many tests use t.Setenv, which panics under t.Parallel, and the
+          interpreter touches process-global state (signals, file descriptors,
+          the current directory); parallel tests would mostly add flakes.
+      - name: gocyclo
+        reason: It overlaps with gocognit, which sh runs.
+      - name: sqlclosecheck
+        reason: sh does not use database/sql.
+      - name: rowserrcheck
+        reason: >-
+          sh does not use database/sql; enabled in error by blairham/sh#7791
+          (blairham/.github#78) and turned off again.
+      - name: contextcheck
+        reason: >-
+          Off for now: its findings follow from interp keeping the script's
+          context on the Runner rather than as a first argument. Making
+          context the first argument across the public syntax/interp
+          signatures is a breaking change, decided once before 1.0 in
+          blairham/sh#7895, which re-enables it with revive's
+          context-as-argument.
   - knob: golangci.linters-extra
     reason: >-
       forbidigo keeps interp/ (a library embedded several Runners to a
