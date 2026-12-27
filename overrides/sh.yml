@@ -33,7 +33,6 @@ overrides:
       - errname
       - errorlint
       - forcetypeassert
-      - nilerr
       - noctx
       - prealloc
       - sloglint
