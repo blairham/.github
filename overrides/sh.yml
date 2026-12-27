@@ -28,7 +28,6 @@ overrides:
       - revive
       - contextcheck
       - sqlclosecheck
-      - errorlint
       - forcetypeassert
       - sloglint
       - nestif
