@@ -37,7 +37,6 @@ overrides:
       - funlen
       - gocognit
       - gocyclo
-      - thelper
       - tparallel
   - knob: golangci.linters-extra
     reason: >-
