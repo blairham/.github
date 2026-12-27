@@ -23,7 +23,6 @@ overrides:
       landing only once the whole tree is clean under it. This list starts as
       every baseline linter sh does not run yet and shrinks to empty.
     value:
-      - gocritic
       - goconst
       - revive
       - contextcheck
