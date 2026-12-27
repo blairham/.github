@@ -17,15 +17,21 @@ overrides:
       gofumpt alone is ~1s; import grouping is still enforced by the Lint job's
       formatters.
     ref: https://github.com/blairham/sh/issues/3338
-  - knob: golangci.linters-pending
-    reason: >-
-      sh adopts the baseline's linter set one linter per pull request, each
-      landing only once the whole tree is clean under it. This list starts as
-      every baseline linter sh does not run yet and shrinks to empty.
+  - knob: golangci.thresholds
     value:
-      - nestif
-      - funlen
-      - gocognit
+      gocognit.min-complexity: 75
+      nestif.min-complexity: 12
+      funlen.lines: 200
+      funlen.statements: 120
+    reason: >-
+      Approved by the maintainer 2026-12-27 (blairham/sh#6351): thresholds
+      tuned to leave a few dozen outliers in a tree whose dispatch switches
+      and measured-fact tables are long by nature. At the baseline's 20, 5
+      and 80/50 the tree had 511 gocognit, 190 nestif and 255 funlen
+      findings; at these values 45, 32 and 46, in 72 functions. Each of those
+      carries a nolint naming why: 18 data tables, 3 dispatch tables, and 51
+      listed for refactoring in blairham/sh#7907.
+    ref: https://github.com/blairham/sh/issues/7907
   - knob: golangci.linters-off
     reason: >-
       Baseline linters sh does not run, each decided by the maintainer on
