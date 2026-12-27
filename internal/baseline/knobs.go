@@ -142,7 +142,7 @@ func strict(v *yaml.Node, out any) error {
 }
 
 var (
-	thresholdKey = regexp.MustCompile(`^((gocyclo|gocognit|nestif)\.min-complexity|funlen\.(lines|statements))$`)
+	thresholdKey = regexp.MustCompile(`^((gocognit|nestif)\.min-complexity|funlen\.(lines|statements))$`)
 	gosecRule    = regexp.MustCompile(`^G\d{3}$`)
 	linterName   = regexp.MustCompile(`^[a-z0-9]+$`)
 	updateTypes  = map[string]bool{
@@ -338,7 +338,7 @@ var knobSpecs = map[string]knobSpec{
 	"golangci.thresholds": {
 		// Render refuses a key the template never asks for, and a value
 		// equal to the baseline's, which would be an override doing nothing.
-		doc: "complexity thresholds replacing the baseline's: {gocyclo|gocognit|nestif.min-complexity, funlen.lines|statements: N}",
+		doc: "complexity thresholds replacing the baseline's: {gocognit|nestif.min-complexity, funlen.lines|statements: N}",
 		apply: func(k *Knobs, v *yaml.Node) error {
 			var m map[string]int
 			if err := strict(v, &m); err != nil {

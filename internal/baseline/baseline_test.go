@@ -71,15 +71,19 @@ func TestCommittedOverrides(t *testing.T) {
 	}
 }
 
-// The baseline is the shared 36-linter set, read from the template itself.
+// The baseline is the shared 35-linter set, read from the template itself.
 func TestLinters(t *testing.T) {
 	t.Parallel()
 	got, err := Linters(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 36 {
-		t.Fatalf("the baseline is the 36-linter set; template enables %d: %v", len(got), got)
+	if len(got) != 35 {
+		t.Fatalf("the baseline is the 35-linter set; template enables %d: %v", len(got), got)
+	}
+	// gocognit is the complexity linter; gocyclo reported the same functions.
+	if !slices.Contains(got, "gocognit") || slices.Contains(got, "gocyclo") {
+		t.Errorf("want gocognit and not gocyclo in %v", got)
 	}
 	for _, want := range []string{"errcheck", "importas", "wastedassign"} { //nolint:misspell // importas is a linter, not a typo
 		if !slices.Contains(got, want) {
@@ -742,6 +746,7 @@ func TestLintersOffRefused(t *testing.T) {
 		"bare name":   "  - knob: golangci.linters-off\n    reason: r\n    value: [goconst]\n",
 		"not a name":  "  - knob: golangci.linters-off\n    reason: r\n    value: [{name: Go-Const, reason: a}]\n",
 		"bad key":     "  - knob: golangci.thresholds\n    reason: r\n    value: {gocognit.max: 30}\n",
+		"gocyclo":     "  - knob: golangci.thresholds\n    reason: r\n    value: {gocyclo.min-complexity: 30}\n",
 		"not counted": "  - knob: golangci.thresholds\n    reason: r\n    value: {funlen.lines: 0}\n",
 		"empty map":   "  - knob: golangci.thresholds\n    reason: r\n    value: {}\n",
 	} {

@@ -47,8 +47,12 @@ overrides:
           Many tests use t.Setenv, which panics under t.Parallel, and the
           interpreter touches process-global state (signals, file descriptors,
           the current directory); parallel tests would mostly add flakes.
-      - name: gocyclo
-        reason: It overlaps with gocognit, which sh runs.
+      - name: sloglint
+        reason: >-
+          Approved by the maintainer 2026-12-27: sh does not use log/slog, and
+          sh's rule is that a linter arrives with the dependency it checks;
+          with zero findings it checks nothing. If sh adopts log/slog,
+          re-enable sloglint in that same pull request.
       - name: sqlclosecheck
         reason: sh does not use database/sql.
       - name: rowserrcheck
