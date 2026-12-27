@@ -43,6 +43,13 @@ type Knobs struct {
 	GolangciSettingsPending []string
 	// GolangciSettingsOff are baseline settings turned off for good.
 	GolangciSettingsOff []string
+	// GolangciLintersOff are baseline linters turned off for good, each with
+	// its own reason; they are removed from .golangci.yml like the pending
+	// ones, but never meant to come back.
+	GolangciLintersOff []OffLinter
+	// GolangciThresholds replace baseline complexity thresholds, keyed
+	// "<linter>.<setting>" (gocognit.min-complexity, funlen.lines, ...).
+	GolangciThresholds map[string]int
 	// GolangciGosecExcludesExtra are gosec rules excluded beyond the
 	// baseline's.
 	GolangciGosecExcludesExtra []string
@@ -89,6 +96,12 @@ type Exclusion struct {
 	Linters    []string `yaml:"linters"`
 }
 
+// OffLinter is a baseline linter a repository does not run, and why.
+type OffLinter struct {
+	Name   string `yaml:"name"`
+	Reason string `yaml:"reason"`
+}
+
 // DockerIgnore is one Renovate docker ignore, with its reason. Package is a
 // Renovate matchPackageNames entry: an exact name, a glob or a /regex/.
 type DockerIgnore struct {
@@ -129,9 +142,10 @@ func strict(v *yaml.Node, out any) error {
 }
 
 var (
-	gosecRule   = regexp.MustCompile(`^G\d{3}$`)
-	linterName  = regexp.MustCompile(`^[a-z0-9]+$`)
-	updateTypes = map[string]bool{
+	thresholdKey = regexp.MustCompile(`^((gocyclo|gocognit|nestif)\.min-complexity|funlen\.(lines|statements))$`)
+	gosecRule    = regexp.MustCompile(`^G\d{3}$`)
+	linterName   = regexp.MustCompile(`^[a-z0-9]+$`)
+	updateTypes  = map[string]bool{
 		"major":  true,
 		"minor":  true,
 		"patch":  true,
@@ -288,6 +302,62 @@ var knobSpecs = map[string]knobSpec{
 		doc: "baseline settings off for good (same keys as settings-pending)",
 		apply: func(k *Knobs, v *yaml.Node) error {
 			return settingKeys("golangci.settings-off", v, &k.GolangciSettingsOff)
+		},
+	},
+	"golangci.linters-off": {
+		// Render refuses a name that is not in the baseline's
+		// linters.enable, or that is pending as well.
+		doc: "baseline linters off for good: [{name, reason}]",
+		apply: func(k *Knobs, v *yaml.Node) error {
+			var l []OffLinter
+			if err := strict(v, &l); err != nil {
+				return err
+			}
+			if len(l) == 0 {
+				return errors.New("golangci.linters-off: empty list; drop the override instead")
+			}
+			seen := map[string]bool{}
+			var errs []error
+			for i, o := range l {
+				where := fmt.Sprintf("golangci.linters-off[%d]", i)
+				if !linterName.MatchString(o.Name) {
+					errs = append(errs, fmt.Errorf("%s: %q is not a linter name", where, o.Name))
+				}
+				if strings.TrimSpace(o.Reason) == "" {
+					errs = append(errs, fmt.Errorf("%s: no reason", where))
+				}
+				if seen[o.Name] {
+					errs = append(errs, fmt.Errorf("%s: %q listed twice", where, o.Name))
+				}
+				seen[o.Name] = true
+			}
+			k.GolangciLintersOff = l
+			return errors.Join(errs...)
+		},
+	},
+	"golangci.thresholds": {
+		// Render refuses a key the template never asks for, and a value
+		// equal to the baseline's, which would be an override doing nothing.
+		doc: "complexity thresholds replacing the baseline's: {gocyclo|gocognit|nestif.min-complexity, funlen.lines|statements: N}",
+		apply: func(k *Knobs, v *yaml.Node) error {
+			var m map[string]int
+			if err := strict(v, &m); err != nil {
+				return err
+			}
+			if len(m) == 0 {
+				return errors.New("golangci.thresholds: empty mapping; drop the override instead")
+			}
+			var errs []error
+			for key, n := range m {
+				if !thresholdKey.MatchString(key) {
+					errs = append(errs, fmt.Errorf("golangci.thresholds: %q is not a complexity threshold", key))
+				}
+				if n < 1 {
+					errs = append(errs, fmt.Errorf("golangci.thresholds: %s: %d is not positive", key, n))
+				}
+			}
+			k.GolangciThresholds = m
+			return errors.Join(errs...)
 		},
 	},
 	"golangci.gosec-excludes-extra": {

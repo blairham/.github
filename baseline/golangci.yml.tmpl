@@ -153,17 +153,17 @@ linters:
 [%- end %]
 
     gocyclo:
-      min-complexity: 15
+      min-complexity: [% threshold "gocyclo.min-complexity" 15 %]
 
     gocognit:
-      min-complexity: 20
+      min-complexity: [% threshold "gocognit.min-complexity" 20 %]
 
     nestif:
-      min-complexity: 5
+      min-complexity: [% threshold "nestif.min-complexity" 5 %]
 
     funlen:
-      lines: 80
-      statements: 50
+      lines: [% threshold "funlen.lines" 80 %]
+      statements: [% threshold "funlen.statements" 50 %]
 
     gocritic:
       enabled-tags:
