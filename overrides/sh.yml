@@ -41,7 +41,6 @@ overrides:
       - gocyclo
       - thelper
       - tparallel
-      - wastedassign
   - knob: golangci.linters-extra
     reason: >-
       forbidigo keeps interp/ (a library embedded several Runners to a
