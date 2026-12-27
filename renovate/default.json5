@@ -7,7 +7,11 @@
 // no re-sync, so a change here is a change to all of them at once.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  extends: ["config:recommended", "schedule:monthly"],
+  // customManagers:githubActionsVersions tracks a version a workflow or action
+  // file pins outside `uses:`, as a `*_VERSION` key under a
+  // `# renovate: datasource=<ds> depName=<name>` line (kind-aws's
+  // publish-plugin.yml pins plugin-registry that way, #101).
+  extends: ["config:recommended", "schedule:monthly", "customManagers:githubActionsVersions"],
   semanticCommits: "enabled",
   prConcurrentLimit: 10,
   // go.mod and go.sum stay tidy, as `go-mod-tidy-repo` in the commit hook
