@@ -17,10 +17,17 @@ public Go repositories (the list is `repos.yml`). Two things live here:
    - `.github/workflows/go-release.yml` — GoReleaser, keyless cosign over
      `checksums.txt`, `actions/attest-build-provenance`, the bundle attached
      as `<repo>-<tag>.intoto.jsonl`, optional image provenance; `snapshot`
-     input for a dry run. `goreleaser-ref` (a full SHA of blairham/goreleaser)
-     builds and runs that fork instead of the official GoReleaser, for
-     `homebrew_bottles:` until goreleaser/goreleaser#7342 lands; CI renders
-     `internal/testdata/release/goreleaser-bottles.yaml` through it.
+     input for a dry run. GoReleaser is the maintained fork
+     blairham/goreleaser (it has `homebrew_bottles:`; upstreaming it as
+     goreleaser/goreleaser#7342 was abandoned): `goreleaser-version`
+     defaults to its current `vX.Y.Z-bh.N` release, which
+     `.github/actions/goreleaser` downloads and verifies against its cosign
+     signature. `goreleaser-ref` (a full SHA) builds an unreleased fork
+     commit instead, and an empty `goreleaser-version` runs the official
+     GoReleaser. CI's `render` job runs the default; `render-bottles`
+     renders `internal/testdata/release/goreleaser-bottles.yaml` through
+     `goreleaser-ref`. The action is pinned by a commit of this repository,
+     so changing it is two PRs, like `.github/actions/changes`.
      A formula's push to blairham/homebrew-tap takes a token minted from the
      release app when the caller passes `release-app-client-id` (its
      `vars.RELEASE_APP_CLIENT_ID`) and the `RELEASE_APP_PRIVATE_KEY` secret
