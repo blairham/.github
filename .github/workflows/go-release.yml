@@ -123,12 +123,18 @@ on:
         description: GoReleaser config path; empty uses GoReleaser's default lookup (.goreleaser.yaml).
         type: string
         default: ''
+      goreleaser-version:
+        description: >-
+          Release of blairham/goreleaser to run: the maintained GoReleaser
+          fork with `homebrew_bottles:` (source formulas that pour bottles),
+          downloaded and verified by .github/actions/goreleaser. Empty runs
+          the official GoReleaser instead. goreleaser-ref, when set, wins.
+        type: string
+        default: v2.21.0-bh.1
       goreleaser-ref:
         description: >-
-          Full commit SHA of blairham/goreleaser to build and run instead of
-          the official release. Empty uses the official GoReleaser. Needed for
-          `homebrew_bottles:` (source formulas that pour bottles) until that
-          lands upstream as goreleaser/goreleaser#7342.
+          Full commit SHA of blairham/goreleaser to build and run, for trying
+          a fork change before it is released. Empty uses goreleaser-version.
         type: string
         default: ''
       release-app-client-id:
@@ -379,6 +385,16 @@ jobs:
           go build -C "$src" -trimpath -o "$RUNNER_TEMP/goreleaser" .
           "$RUNNER_TEMP/goreleaser" --version
 
+      # The released fork, verified against its signed checksums. Pinned by
+      # a commit of this repository: a reusable workflow's `./` resolves in
+      # the caller's checkout.
+      - name: Install GoReleaser from a blairham/goreleaser release
+        id: fork-release
+        if: inputs.goreleaser-ref == '' && inputs.goreleaser-version != ''
+        uses: blairham/.github/.github/actions/goreleaser@7b936e872951ebef797f2d1f32496ff6d076f7d3
+        with:
+          version: ${{ inputs.goreleaser-version }}
+
       # A token for the tap alone, from the release app, scoped to
       # contents:write on blairham/homebrew-tap and revoked when the job
       # ends. It fails the release here, before anything is published, when
@@ -395,7 +411,7 @@ jobs:
           permission-contents: write
 
       - name: Run GoReleaser
-        if: inputs.goreleaser-ref == ''
+        if: inputs.goreleaser-ref == '' && inputs.goreleaser-version == ''
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
@@ -422,7 +438,7 @@ jobs:
           MACOS_NOTARY_KEY: ${{ !inputs.snapshot && secrets.MACOS_NOTARY_KEY || '' }}
 
       - name: Run GoReleaser (blairham/goreleaser)
-        if: inputs.goreleaser-ref != ''
+        if: inputs.goreleaser-ref != '' || inputs.goreleaser-version != ''
         # Inputs reach the shell through env, never `${{ }}` in the script.
         run: |
           set -euo pipefail
@@ -434,9 +450,11 @@ jobs:
             read -ra notes <<<"$NOTES_ARGS"
             args+=("${notes[@]}")
           fi
-          "$RUNNER_TEMP/goreleaser" "${args[@]}"
+          "$GORELEASER" "${args[@]}"
         # Same secrets rule as the step above: a snapshot gets none.
         env:
+          # Built from goreleaser-ref, or installed from goreleaser-version.
+          GORELEASER: ${{ steps.fork-release.outputs.path || format('{0}/goreleaser', runner.temp) }}
           CONFIG: ${{ inputs.goreleaser-config }}
           SNAPSHOT: ${{ inputs.snapshot }}
           NOTES_ARGS: ${{ steps.notes.outputs.args }}
