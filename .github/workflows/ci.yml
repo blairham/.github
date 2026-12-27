@@ -138,9 +138,10 @@ jobs:
       snapshot-retention-days: 1
 
   # go-release.yml's goreleaser-ref path: GoReleaser built from a pinned
-  # blairham/goreleaser commit, rendering a homebrew_bottles formula. The
-  # checks below hold the formula to its bottles, so a ref that stops
-  # producing them fails here before any caller tags a release with it.
+  # blairham/goreleaser commit (here v2.21.0-bh.1's), rendering a
+  # homebrew_bottles formula. The checks below hold the formula to its
+  # bottles, so a ref that stops producing them fails here before any caller
+  # tags a release with it. `render` above runs the default released fork.
   render-bottles:
     name: Render a release (homebrew_bottles)
     permissions:
@@ -149,7 +150,7 @@ jobs:
     with:
       snapshot: true
       goreleaser-config: internal/testdata/release/goreleaser-bottles.yaml
-      goreleaser-ref: 6b2bad9d43ac7c6469cd2607a8b79bbbcbbc4b80
+      goreleaser-ref: e7d7285791de094b58e60ee69a816deb4363c3d2
       test-command: ''
       release-notes: generated
       snapshot-artifact: release-snapshot-bottles
