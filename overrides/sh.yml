@@ -34,7 +34,6 @@ overrides:
       - errorlint
       - forcetypeassert
       - nilerr
-      - nilnil
       - noctx
       - prealloc
       - sloglint
