@@ -36,7 +36,6 @@ overrides:
       - nilerr
       - nilnil
       - noctx
-      - predeclared
       - prealloc
       - sloglint
       - nestif
