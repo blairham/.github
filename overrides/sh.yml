@@ -23,7 +23,6 @@ overrides:
       landing only once the whole tree is clean under it. This list starts as
       every baseline linter sh does not run yet and shrinks to empty.
     value:
-      - revive
       - nestif
       - funlen
       - gocognit
@@ -87,8 +86,25 @@ overrides:
             - pattern: ^os\.(TempDir|MkdirTemp|CreateTemp)$
               msg: os.TempDir is os.Getenv("TMPDIR"), and MkdirTemp/CreateTemp call it for an empty dir; the temporary home is r.tempHome() — TMPDIR through r.getVar
   - knob: golangci.exclusions
-    reason: forbidigo's scope — the rule is about the library packages, not the binaries or tests.
+    reason: >-
+      forbidigo's scope — the rule is about the library packages, not the
+      binaries or tests — and the two revive rules sh does not follow,
+      approved by the maintainer on 2026-12-27 (blairham/sh#6351).
     value:
+      - path: _test\.go$
+        linters: [revive]
+        text: ^dot-imports\b
+        reason: >-
+          sh's tests live in external packages (interp_test and the like, as
+          sh's AGENTS.md requires) and dot-import the package under test, one
+          import per file; that is the convention, not a lapse.
+      - path: \.go$
+        linters: [revive]
+        text: ^context-as-argument\b
+        reason: >-
+          Off for now, with contextcheck: making context the first argument
+          reorders public syntax/interp signatures, a breaking change decided
+          once before 1.0 in blairham/sh#7895, which removes this exclusion.
       - path-except: ^(interp|dialect|repl)/
         linters: [forbidigo]
         reason: Only the library packages are embedded; the binaries own the process and may touch its state.
@@ -133,20 +149,22 @@ overrides:
       recorded measurement must spell as the shell does; `cancelled` is the
       Agent Client Protocol's spelling of a stopReason (each Go site carries
       //nolint:misspell).
-  - knob: golangci.settings-pending
-    value: [govet.fieldalignment]
-    reason: >-
-      Staged adoption, one per pull request once the whole tree is clean
-      under it. Counts on 2026-10-08 (sh PR #6350): fieldalignment 1503
-      findings (1054 in tests). shadow was adopted in blairham/sh#6351.
-    ref: https://github.com/blairham/sh/pull/6350
   - knob: golangci.settings-off
-    value: [errcheck.check-blank]
+    value: [errcheck.check-blank, govet.fieldalignment]
     reason: >-
-      sh's deliberate `_ =` discard idiom (557 sites, all intentional) is the
-      explicit acknowledgement errcheck's default already accepts; complying
-      would mean nolint comments, which is worse. check-type-assertions stays
-      on.
+      errcheck.check-blank: sh's deliberate `_ =` discard idiom (557 sites,
+      all intentional) is the explicit acknowledgement errcheck's default
+      already accepts; complying would mean nolint comments, which is worse.
+      check-type-assertions stays on. govet.fieldalignment (approved by the
+      maintainer 2026-12-27; it was pending since sh PR #6350 with 1503
+      findings): `-fix` strips every comment on every struct it rewrites,
+      about 72,700 non-test comment lines (interp/semantics.go 36,494,
+      interp/diagnostics.go 9,475, syntax/dialect.go 7,851, interp/runner.go
+      5,621); it breaks about 5,600 positional literals across 271 test
+      files; and some reorders swap same-typed values with no compile error
+      at all. The padding saved does not matter for a shell, and #6423's
+      profiling has never shown struct layout as a cost; a hot struct gets
+      aligned by hand under perf work if a profile ever shows it.
   - knob: ruleset.bypass-actors
     value:
       - actor-type: RepositoryRole
