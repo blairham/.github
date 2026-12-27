@@ -44,7 +44,6 @@ overrides:
       - gocyclo
       - thelper
       - tparallel
-      - interfacebloat
       - wastedassign
   - knob: golangci.linters-extra
     reason: >-
