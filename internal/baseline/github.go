@@ -83,16 +83,18 @@ type repoMeta struct {
 	SecurityAndAnalysis map[string]struct {
 		Status string `json:"status"`
 	} `json:"security_and_analysis"`
-	DefaultBranch          string `json:"default_branch"`
-	SquashMergeCommitTitle string `json:"squash_merge_commit_title"`
-	AllowSquashMerge       bool   `json:"allow_squash_merge"`
-	AllowMergeCommit       bool   `json:"allow_merge_commit"`
-	AllowRebaseMerge       bool   `json:"allow_rebase_merge"`
-	DeleteBranchOnMerge    bool   `json:"delete_branch_on_merge"`
-	AllowAutoMerge         bool   `json:"allow_auto_merge"`
-	HasWiki                bool   `json:"has_wiki"`
-	HasProjects            bool   `json:"has_projects"`
-	HasDiscussions         bool   `json:"has_discussions"`
+	Description            *string  `json:"description"`
+	Topics                 []string `json:"topics"`
+	DefaultBranch          string   `json:"default_branch"`
+	SquashMergeCommitTitle string   `json:"squash_merge_commit_title"`
+	AllowSquashMerge       bool     `json:"allow_squash_merge"`
+	AllowMergeCommit       bool     `json:"allow_merge_commit"`
+	AllowRebaseMerge       bool     `json:"allow_rebase_merge"`
+	DeleteBranchOnMerge    bool     `json:"delete_branch_on_merge"`
+	AllowAutoMerge         bool     `json:"allow_auto_merge"`
+	HasWiki                bool     `json:"has_wiki"`
+	HasProjects            bool     `json:"has_projects"`
+	HasDiscussions         bool     `json:"has_discussions"`
 }
 
 // ErrSettingsHidden is returned by Settings when the token cannot
@@ -170,6 +172,60 @@ func (g *GitHubSource) Settings() (*RepoSettings, error) {
 	}
 	s.Rulesets = rulesets
 	return s, nil
+}
+
+// Standards implements StandardsSource. Description and topics come with the
+// repository; labels need only metadata read. The Actions token permissions
+// need Administration: read, and the release variable and secret need
+// Variables: read and Secrets: read: a token without them leaves that field's
+// error set, and its check reports COULD NOT LOOK.
+func (g *GitHubSource) Standards() (*StandardsFacts, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	base := fmt.Sprintf("/repos/%s/%s", g.Owner, g.Repo)
+	f := &StandardsFacts{Topics: g.meta.Topics}
+	if g.meta.Description != nil {
+		f.Description = *g.meta.Description
+	}
+	var labels []struct {
+		Name string `json:"name"`
+	}
+	if f.LabelsErr = g.getJSON(ctx, base+"/labels?per_page=100", &labels); f.LabelsErr == nil {
+		for _, l := range labels {
+			f.Labels = append(f.Labels, l.Name)
+		}
+	}
+	var perms struct {
+		DefaultWorkflowPermissions   *string `json:"default_workflow_permissions"`
+		CanApprovePullRequestReviews *bool   `json:"can_approve_pull_request_reviews"`
+	}
+	switch err := g.getJSON(ctx, base+"/actions/permissions/workflow", &perms); {
+	case err != nil:
+		f.ActionsErr = err
+	case perms.DefaultWorkflowPermissions == nil || perms.CanApprovePullRequestReviews == nil:
+		f.ActionsErr = fmt.Errorf("GET %s/actions/permissions/workflow: the answer omits the permissions", base)
+	default:
+		f.WorkflowPerms = *perms.DefaultWorkflowPermissions
+		f.CanApprovePullReq = *perms.CanApprovePullRequestReviews
+	}
+	f.Variable, f.VariableErr = g.presence(ctx, base+"/actions/variables/"+releaseVariable)
+	f.Secret, f.SecretErr = g.presence(ctx, base+"/actions/secrets/"+releaseSecret)
+	return f, nil
+}
+
+// presence reads one named thing: 200 present, 404 absent. Anything else,
+// a 403 above all (a token without the permission), is a failure to look.
+func (g *GitHubSource) presence(ctx context.Context, path string) (Presence, error) {
+	status, body, err := g.do(ctx, path, "application/vnd.github+json")
+	switch {
+	case err != nil:
+		return Unknown, err
+	case status == http.StatusOK:
+		return Present, nil
+	case status == http.StatusNotFound:
+		return Absent, nil
+	}
+	return Unknown, fmt.Errorf("GET %s: %d %s: %.200s", path, status, http.StatusText(status), body)
 }
 
 // graphQLSettings is what GraphQL shows a read-only token with

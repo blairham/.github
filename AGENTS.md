@@ -211,6 +211,27 @@ checked in full. A token without Administration: read (no
 `security_and_analysis`), or a repository the App is not installed on, comes
 back COULD NOT LOOK, not clean.
 
+**The OSS standards** (`internal/baseline/standards.go`) hold the
+repositories listed under `oss-standards:` in repos.yml, and only those, to
+what localiam sets: LICENSE, NOTICE, SECURITY.md, CONTRIBUTING.md,
+CODE_OF_CONDUCT.md, CLA.md, AGENTS.md, a CLAUDE.md that imports `@AGENTS.md`,
+`.claude/settings.json` (valid JSON, never allowing `pre-commit run` or
+golangci-lint) and `.claude/commands/check.md`; `docs/README.md`,
+`docs/getting-started.md` and a reference page (`docs/reference/*.md` or
+`docs/cli.md`); the README's badge row in order (CI, CodeQL, OpenSSF
+Scorecard, Go Reference, Go version, License; no Release badge) and its `## `
+sections in order (Why, What works, Quick start, How it runs, Documentation,
+Tests, Contributing, Security, License; others may sit between) with `###
+Known gaps` under Documentation; a description and topics; the labels
+Renovate applies (`dependencies`, `docker`, `github_actions`, `go`); the
+`RELEASE_APP_CLIENT_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret (names
+only); Actions' default token read-only and unable to approve pull requests;
+and the `main` ruleset requiring an extra approval for unattributed changes.
+The list is opt-in because the other governed repositories do not meet the
+standards yet. Reading the variable and secret needs Variables: read and
+Secrets: read, which the `blairham-drift` App does not have: until it does,
+those two checks are COULD NOT LOOK in the weekly run (exit 2), never clean.
+
 ## Repository-specific jobs: `needs: changes`, not `needs: ci`
 
 `needs: ci` makes a job wait for pre-commit and build/test before it starts

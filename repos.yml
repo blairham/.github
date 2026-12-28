@@ -29,3 +29,21 @@ repos:
   - stack-spec
   - stevedore
   - tuikit
+# Also held to the OSS standards (internal/baseline/standards.go): community
+# files, the agent setup, the README's badge row and sections, docs/ entry
+# points, description, topics, Renovate's labels, the release app's variable
+# and secret, and the Actions token's permissions. localiam is the reference.
+oss-standards:
+  - chaos-lab
+  - cluster-providers
+  - compose-rigging
+  - k3s-provider
+  - k8s-rigging
+  - kind-aws
+  - kind-compose
+  - kind-compose-provider
+  - kind-fragments
+  - localaws
+  - localiam
+  - plugin-registry
+  - stack-spec
