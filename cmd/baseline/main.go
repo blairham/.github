@@ -144,6 +144,8 @@ func writeIfChanged(path string, data []byte) (string, error) {
 type reposFile struct {
 	Owner string   `yaml:"owner"`
 	Repos []string `yaml:"repos"`
+	// OSSStandards are the repositories also held to the OSS standards.
+	OSSStandards []string `yaml:"oss-standards"`
 }
 
 func runDrift(args []string) error {
@@ -183,7 +185,7 @@ func runDrift(args []string) error {
 	if err != nil {
 		return err
 	}
-	targets := baseline.Targets{Pin: pin, Go: goLatest}
+	targets := baseline.Targets{Pin: pin, Go: goLatest, OSSStandards: rf.OSSStandards}
 	results := make([]*baseline.RepoResult, 0, len(rf.Repos))
 	for _, repo := range rf.Repos {
 		src, srcErr := baseline.NewGitHubSource(ctx, rf.Owner, repo)
@@ -199,8 +201,13 @@ func runDrift(args []string) error {
 	drifted, failed, unseen := 0, 0, 0
 	for _, r := range results {
 		if r.SettingsFailed() {
-			unseen++
 			fmt.Fprintf(os.Stderr, "%s: SETTINGS NOT CHECKED: %v\n", r.Repo, r.SettingsErr)
+		}
+		for _, c := range r.Unseen() {
+			fmt.Fprintf(os.Stderr, "%s: COULD NOT LOOK: %s: %s\n", r.Repo, c.Name, c.Detail)
+		}
+		if r.SettingsFailed() || len(r.Unseen()) > 0 {
+			unseen++
 		}
 		switch {
 		case r.Failed():
@@ -217,7 +224,7 @@ func runDrift(args []string) error {
 		return fmt.Errorf("%d of %d repositories could not be checked", failed, len(results))
 	}
 	if unseen > 0 {
-		return fmt.Errorf("%d of %d repositories' settings could not be read", unseen, len(results))
+		return fmt.Errorf("%d of %d repositories' settings or metadata could not be read", unseen, len(results))
 	}
 	if *exitCode && drifted > 0 {
 		return exitError(1)
@@ -234,6 +241,11 @@ func loadRepos(root, only string) (reposFile, error) {
 	}
 	if uerr := yaml.Unmarshal(data, &rf); uerr != nil {
 		return rf, uerr
+	}
+	for _, r := range rf.OSSStandards {
+		if !slices.Contains(rf.Repos, r) {
+			return rf, fmt.Errorf("oss-standards names %s, which is not in repos", r)
+		}
 	}
 	if only != "" {
 		if !slices.Contains(rf.Repos, only) {

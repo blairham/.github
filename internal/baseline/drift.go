@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -26,6 +27,9 @@ type Check struct {
 	Name   string
 	Detail string
 	OK     bool
+	// Unknown means the token could not look: the check is neither drift
+	// nor clean, and the run exits 2.
+	Unknown bool
 }
 
 // RepoResult is everything drift found in one repository.
@@ -63,11 +67,22 @@ func (r *RepoResult) Drifted() bool {
 		}
 	}
 	for _, c := range r.Checks {
-		if !c.OK {
+		if !c.OK && !c.Unknown {
 			return true
 		}
 	}
 	return false
+}
+
+// Unseen reports the checks drift could not look at: not drift, not clean.
+func (r *RepoResult) Unseen() []Check {
+	var out []Check
+	for _, c := range r.Checks {
+		if c.Unknown {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 const (
@@ -99,6 +114,9 @@ type Targets struct {
 	// Go is the latest published GoMinor.x, e.g. "1.26.9". Empty fails
 	// every Go check: a target that could not be found must not pass.
 	Go string
+	// OSSStandards names the repositories (repos.yml `oss-standards:`) that
+	// are also held to the OSS standards (standards.go).
+	OSSStandards []string
 }
 
 // Pin is the blairham/.github release callers must pin: its latest tag and
@@ -158,17 +176,25 @@ func CheckRepo(root, repo string, src Source, groups []Group, t Targets) *RepoRe
 		r.Files = append(r.Files, res)
 	}
 	r.Checks = structuralChecks(src, &knobs, t)
-	ss, ok := src.(SettingsSource)
-	if !ok {
+	var settings *RepoSettings
+	if ss, ok := src.(SettingsSource); !ok {
 		r.SettingsErr = errors.New("this source has no repository settings to read")
-		return r
-	}
-	settings, err := ss.Settings()
-	if err != nil {
+	} else if settings, err = ss.Settings(); err != nil {
 		r.SettingsErr = err
-		return r
+		settings = nil
+	} else {
+		r.Checks = append(r.Checks, settingsChecks(settings, src, &knobs)...)
 	}
-	r.Checks = append(r.Checks, settingsChecks(settings, src, &knobs)...)
+	if slices.Contains(t.OSSStandards, repo) {
+		var facts *StandardsFacts
+		var factsErr error
+		if std, ok := src.(StandardsSource); ok {
+			facts, factsErr = std.Standards()
+		} else {
+			factsErr = errors.New("this source has no repository metadata to read")
+		}
+		r.Checks = append(r.Checks, standardsChecks(repo, src, facts, factsErr, settings)...)
+	}
 	return r
 }
 
@@ -328,8 +354,9 @@ func short(sha string) string {
 }
 
 const (
-	markOK    = "ok"
-	markDrift = "**DRIFT**"
+	markOK      = "ok"
+	markDrift   = "**DRIFT**"
+	markUnknown = "**COULD NOT LOOK**"
 )
 
 // Report renders results as Markdown. With diffs false it is the summary an
@@ -339,7 +366,7 @@ func Report(results []*RepoResult, baselineSHA string, t Targets, runURL string,
 	var sb strings.Builder
 	drifted, failed, unseen := 0, 0, 0
 	for _, r := range results {
-		if r.SettingsFailed() {
+		if r.SettingsFailed() || len(r.Unseen()) > 0 {
 			unseen++
 		}
 		switch {
@@ -365,9 +392,10 @@ func Report(results []*RepoResult, baselineSHA string, t Targets, runURL string,
 			"report says nothing about them — not that they drift, not that they are in sync.\n\n", failed, len(results))
 	}
 	if unseen > 0 {
-		fmt.Fprintf(&sb, "**SETTINGS NOT CHECKED for %d of %d** repositories: drift could not look at their "+
-			"repository settings or ruleset, so this report says nothing about those — not that they drift, "+
-			"not that they are in sync. Their files and other checks are reported below.\n\n", unseen, len(results))
+		fmt.Fprintf(&sb, "**SETTINGS NOT CHECKED for %d of %d** repositories: drift could not look at some of "+
+			"their repository settings, ruleset or metadata (marked COULD NOT LOOK), so this report says nothing "+
+			"about those — not that they drift, not that they are in sync. Their files and other checks are "+
+			"reported below.\n\n", unseen, len(results))
 	}
 	sb.WriteString("Files are compared byte for byte with what `make sync` would render; ")
 	sb.WriteString("an override in `overrides/<repo>.yml` is listed with its reason, as **staged** ")
@@ -402,14 +430,17 @@ func writeSummaryTable(sb *strings.Builder, results []*RepoResult) {
 			}
 		}
 		for _, c := range r.Checks {
-			if !c.OK {
+			if !c.OK && !c.Unknown {
 				nc++
 			}
 		}
 		staged, permanent := SplitOverrides(r.Overrides)
 		settings := "checked"
-		if r.SettingsErr != nil {
+		switch n := len(r.Unseen()); {
+		case r.SettingsErr != nil:
 			settings = "could not look"
+		case n > 0:
+			settings = fmt.Sprintf("could not look at %d", n)
 		}
 		fmt.Fprintf(sb, "| %s | %d | %d | %d | %d | %d | %s |\n", r.Repo, nd, nm, nc, len(staged), len(permanent), settings)
 	}
@@ -437,7 +468,10 @@ func writeRepoSection(sb *strings.Builder, r *RepoResult, diffs bool) {
 	}
 	for _, c := range r.Checks {
 		mark := markOK
-		if !c.OK {
+		switch {
+		case c.Unknown:
+			mark = markUnknown
+		case !c.OK:
 			mark = markDrift
 		}
 		fmt.Fprintf(sb, "- %s %s — %s\n", mark, c.Name, c.Detail)
