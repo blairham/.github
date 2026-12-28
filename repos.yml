@@ -6,6 +6,7 @@ repos:
   - agent-librarian
   - chaos-lab
   - cluster-providers
+  - compose-rigging
   - database-access-controller
   - dockmaster
   - ghorg
