@@ -67,9 +67,8 @@ var badges = []badge{
 
 // releaseBadge matches a Release badge, which the row leaves out: the GitHub
 // sidebar shows the release, and the badge reads "no releases" until one.
-var releaseBadge = regexp.MustCompile(
-	`https://github\.com/blairham/[\w.-]+/actions/workflows/release\.yml/badge\.svg|https://img\.shields\.io/github/v/release/`,
-)
+// It is a text search over the README, not URL validation, so substrings do.
+var releaseBadge = []string{"/actions/workflows/release.yml/badge.svg", "https://img.shields.io/github/v/release/"}
 
 // Presence is what a read of one named thing found.
 type Presence int
@@ -218,7 +217,7 @@ func badgeRowCheck(repo, readme string) Check {
 	if i := strings.Index(readme, "\n## "); i >= 0 {
 		head = readme[:i]
 	}
-	if releaseBadge.MatchString(head) {
+	if slices.ContainsFunc(releaseBadge, func(s string) bool { return strings.Contains(head, s) }) {
 		return Check{Name: name, Detail: "has a Release badge; the row leaves it out"}
 	}
 	at := 0
