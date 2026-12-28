@@ -200,7 +200,8 @@ reads a missing field as a value: with neither admin nor Administration: read
 the repository's settings are **COULD NOT LOOK** (its files are still
 reported) and the run exits 2. A workflow's `GITHUB_TOKEN` cannot administer another
 repository, so the weekly run reads through the read-only `blairham-drift`
-GitHub App (Administration and Contents read, installed on all repositories):
+GitHub App (Administration, Contents, Secrets and Variables read, installed on
+all repositories):
 `drift.yml` mints its token from the `DRIFT_APP_CLIENT_ID` variable and the
 `DRIFT_APP_PRIVATE_KEY` secret. Administration: read is not admin: REST still
 hides the merge settings and each ruleset's bypass list from it, so for a
@@ -229,8 +230,10 @@ only); Actions' default token read-only and unable to approve pull requests;
 and the `main` ruleset requiring an extra approval for unattributed changes.
 The list is opt-in because the other governed repositories do not meet the
 standards yet. Reading the variable and secret needs Variables: read and
-Secrets: read, which the `blairham-drift` App does not have: until it does,
-those two checks are COULD NOT LOOK in the weekly run (exit 2), never clean.
+Secrets: read, which the `blairham-drift` App holds; `drift.yml` therefore
+mints its token with the installation's permissions rather than a named
+subset (create-github-app-token has no input for Variables). A token without
+them gets those two checks COULD NOT LOOK (exit 2), never clean.
 
 ## Repository-specific jobs: `needs: changes`, not `needs: ci`
 
