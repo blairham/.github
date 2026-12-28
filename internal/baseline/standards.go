@@ -67,7 +67,9 @@ var badges = []badge{
 
 // releaseBadge matches a Release badge, which the row leaves out: the GitHub
 // sidebar shows the release, and the badge reads "no releases" until one.
-var releaseBadge = regexp.MustCompile(`actions/workflows/release\.yml/badge\.svg|img\.shields\.io/github/v/release/`)
+var releaseBadge = regexp.MustCompile(
+	`https://github\.com/blairham/[\w.-]+/actions/workflows/release\.yml/badge\.svg|https://img\.shields\.io/github/v/release/`,
+)
 
 // Presence is what a read of one named thing found.
 type Presence int
