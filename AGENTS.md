@@ -64,7 +64,11 @@ public Go repositories (the list is `repos.yml`). Two things live here:
      `drift.yml` here calls it by local path for blairham; another owner's
      `.github` repository (localcloud-io's) calls it pinned by SHA with its
      own list, overrides and App, so no App of one owner reads another's
-     repositories.
+     repositories. Such a caller must also pass `baseline-ref`, the same
+     full SHA as its `uses:` pin: in a called workflow
+     `github.job_workflow_sha` is empty and `github.sha` is the caller's
+     commit, so the workflow cannot find its own commit, and it fails
+     rather than guess.
    Scorecard and CodeQL are deliberately **not** reusable: they are synced
    files, because Scorecard's `publish_results` only accepts a workflow that
    runs in the repository it grades.
@@ -241,7 +245,10 @@ Tests, Contributing, Security, License; others may sit between) with `###
 Known gaps` under Documentation; a description and topics; the labels
 Renovate applies (`dependencies`, `docker`, `github_actions`, `go`); the
 `RELEASE_APP_CLIENT_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret (names
-only); Actions' default token read-only and unable to approve pull requests;
+only), at the repository level or, for an organization's repository, an
+organization-level one visible to it (the check names the level that
+satisfied it; for an organization the org level is preferred, and a
+repository copy shadowing it passes with a **WARNING**); Actions' default token read-only and unable to approve pull requests;
 and the `main` ruleset requiring an extra approval for unattributed changes.
 The list is opt-in because the other governed repositories do not meet the
 standards yet. Reading the variable and secret needs Variables: read and

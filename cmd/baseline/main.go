@@ -219,6 +219,11 @@ func runDrift(args []string) error {
 		for _, c := range r.Unseen() {
 			fmt.Fprintf(os.Stderr, "%s: COULD NOT LOOK: %s: %s\n", r.Repo, c.Name, c.Detail)
 		}
+		for _, c := range r.Checks {
+			if c.Warn {
+				fmt.Fprintf(os.Stderr, "%s: WARNING: %s: %s\n", r.Repo, c.Name, c.Detail)
+			}
+		}
 		if r.SettingsFailed() || len(r.Unseen()) > 0 {
 			unseen++
 		}

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -80,6 +81,9 @@ type repoMeta struct {
 	Permissions *struct {
 		Admin bool `json:"admin"`
 	} `json:"permissions"`
+	Owner *struct {
+		Type string `json:"type"`
+	} `json:"owner"`
 	SecurityAndAnalysis map[string]struct {
 		Status string `json:"status"`
 	} `json:"security_and_analysis"`
@@ -210,7 +214,75 @@ func (g *GitHubSource) Standards() (*StandardsFacts, error) {
 	}
 	f.Variable, f.VariableErr = g.presence(ctx, base+"/actions/variables/"+releaseVariable)
 	f.Secret, f.SecretErr = g.presence(ctx, base+"/actions/secrets/"+releaseSecret)
+	// An organization's own variables and secrets, those visible to this
+	// repository, satisfy the check too. A personal account has no org level
+	// (GitHub answers 422), so it is not asked.
+	if g.meta.Owner != nil && g.meta.Owner.Type == "Organization" {
+		vars, verr := g.orgNames(ctx, base+"/actions/organization-variables", "variables")
+		f.Variable, f.VariableErr = withOrg(f.Variable, f.VariableErr, slices.Contains(vars, releaseVariable), verr)
+		secrets, serr := g.orgNames(ctx, base+"/actions/organization-secrets", "secrets")
+		f.Secret, f.SecretErr = withOrg(f.Secret, f.SecretErr, slices.Contains(secrets, releaseSecret), serr)
+	}
 	return f, nil
+}
+
+// orgNames lists the names of the organization-level variables or secrets
+// (key) visible to the repository, every page. 404 means there is no org
+// level; anything else that is not 200 is a failure to look.
+func (g *GitHubSource) orgNames(ctx context.Context, path, key string) ([]string, error) {
+	var names []string
+	for page := 1; ; page++ {
+		u := fmt.Sprintf("%s?per_page=100&page=%d", path, page)
+		status, body, err := g.do(ctx, u, "application/vnd.github+json")
+		switch {
+		case err != nil:
+			return nil, err
+		case status == http.StatusNotFound:
+			return nil, nil
+		case status != http.StatusOK:
+			return nil, fmt.Errorf("GET %s: %d %s: %.200s", u, status, http.StatusText(status), body)
+		}
+		var list map[string]json.RawMessage
+		var items []struct {
+			Name string `json:"name"`
+		}
+		var total int
+		if err := json.Unmarshal(body, &list); err != nil {
+			return nil, fmt.Errorf("GET %s: %w", u, err)
+		}
+		if list[key] == nil || list["total_count"] == nil {
+			return nil, fmt.Errorf("GET %s: the answer has no %s or total_count", u, key)
+		}
+		if err := json.Unmarshal(list[key], &items); err != nil {
+			return nil, fmt.Errorf("GET %s: %w", u, err)
+		}
+		if err := json.Unmarshal(list["total_count"], &total); err != nil {
+			return nil, fmt.Errorf("GET %s: %w", u, err)
+		}
+		for _, it := range items {
+			names = append(names, it.Name)
+		}
+		if len(items) == 0 || len(names) >= total {
+			return names, nil
+		}
+	}
+}
+
+// withOrg folds the org level into the repository-level read of one name.
+func withOrg(repo Presence, repoErr error, inOrg bool, orgErr error) (Presence, error) {
+	switch {
+	case repo == Unknown:
+		return Unknown, repoErr
+	case orgErr != nil:
+		return Unknown, orgErr
+	case repo == Present && inOrg:
+		return Shadowed, nil
+	case repo == Present:
+		return Present, nil
+	case inOrg:
+		return PresentOrg, nil
+	}
+	return Absent, nil
 }
 
 // presence reads one named thing: 200 present, 404 absent. Anything else,

@@ -376,3 +376,152 @@ func TestGitHubStandards(t *testing.T) { //nolint:paralleltest // sets APIBase
 		t.Fatalf("a 404 secret reads as %v (%v)", f.Secret, err)
 	}
 }
+
+// An organization's repositories may take the release variable and secret
+// from the organization; a personal account's have only the repository
+// level and are never asked about an org level (GitHub answers 422).
+func TestGitHubStandardsOrgLevel(t *testing.T) { //nolint:paralleltest // sets APIBase
+	const (
+		repoVar = "/repos/o/r/actions/variables/" + releaseVariable
+		repoSec = "/repos/o/r/actions/secrets/" + releaseSecret
+		orgVars = "/repos/o/r/actions/organization-variables"
+		orgSecs = "/repos/o/r/actions/organization-secrets"
+	)
+	cases := []struct {
+		statuses   map[string]int
+		orgBodies  map[string][]string // path: one JSON body per page
+		name       string
+		owner      string
+		wantVar    Presence
+		wantSec    Presence
+		wantOK     bool
+		wantWarn   bool
+		wantUnseen bool
+	}{
+		{
+			name: "personal account, repository level", owner: "User",
+			statuses: map[string]int{repoVar: http.StatusOK, repoSec: http.StatusOK},
+			wantVar:  Present, wantSec: Present, wantOK: true,
+		},
+		{
+			name: "personal account, missing", owner: "User",
+			statuses: map[string]int{repoVar: http.StatusNotFound, repoSec: http.StatusNotFound},
+			wantVar:  Absent, wantSec: Absent,
+		},
+		{
+			name: "organization level, second page", owner: "Organization",
+			statuses: map[string]int{repoVar: http.StatusNotFound, repoSec: http.StatusNotFound},
+			orgBodies: map[string][]string{
+				orgVars: {
+					`{"total_count": 2, "variables": [{"name": "OTHER"}]}`,
+					`{"total_count": 2, "variables": [{"name": "` + releaseVariable + `"}]}`,
+				},
+				orgSecs: {`{"total_count": 1, "secrets": [{"name": "` + releaseSecret + `"}]}`},
+			},
+			wantVar: PresentOrg, wantSec: PresentOrg, wantOK: true,
+		},
+		{
+			name: "repository copy shadows the organization's", owner: "Organization",
+			statuses: map[string]int{repoVar: http.StatusOK, repoSec: http.StatusOK},
+			orgBodies: map[string][]string{
+				orgVars: {`{"total_count": 1, "variables": [{"name": "` + releaseVariable + `"}]}`},
+				orgSecs: {`{"total_count": 1, "secrets": [{"name": "` + releaseSecret + `"}]}`},
+			},
+			wantVar: Shadowed, wantSec: Shadowed, wantOK: true, wantWarn: true,
+		},
+		{
+			name: "organization, missing at both levels", owner: "Organization",
+			statuses: map[string]int{repoVar: http.StatusNotFound, repoSec: http.StatusNotFound},
+			orgBodies: map[string][]string{
+				orgVars: {`{"total_count": 0, "variables": []}`},
+				orgSecs: {`{"total_count": 1, "secrets": [{"name": "OTHER"}]}`},
+			},
+			wantVar: Absent, wantSec: Absent,
+		},
+		{
+			name: "organization level hidden", owner: "Organization",
+			statuses: map[string]int{
+				repoVar: http.StatusOK, repoSec: http.StatusOK,
+				orgVars: http.StatusForbidden, orgSecs: http.StatusForbidden,
+			},
+			wantVar: Unknown, wantSec: Unknown, wantUnseen: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/o/r":
+					_, _ = w.Write([]byte(`{"description": "d", "topics": ["go"], "default_branch": "main", ` +
+						`"owner": {"type": "` + tc.owner + `"}}`))
+					return
+				case "/repos/o/r/labels":
+					_, _ = w.Write([]byte(`[]`))
+					return
+				case "/repos/o/r/actions/permissions/workflow":
+					_, _ = w.Write([]byte(`{"default_workflow_permissions": "read", "can_approve_pull_request_reviews": false}`))
+					return
+				}
+				if pages, ok := tc.orgBodies[r.URL.Path]; ok {
+					if tc.owner != "Organization" {
+						t.Errorf("a personal account was asked for %s", r.URL.Path)
+					}
+					page := 1
+					if p := r.URL.Query().Get("page"); p != "" {
+						page = int(p[0] - '0')
+					}
+					if page < 1 || page > len(pages) {
+						t.Errorf("GET %s page %d of %d", r.URL.Path, page, len(pages))
+						w.WriteHeader(http.StatusNotFound)
+						return
+					}
+					_, _ = w.Write([]byte(pages[page-1]))
+					return
+				}
+				code, ok := tc.statuses[r.URL.Path]
+				if !ok {
+					t.Errorf("unexpected GET %s", r.URL.Path)
+					code = http.StatusNotFound
+				}
+				w.WriteHeader(code)
+			}))
+			defer srv.Close()
+			f, err := fakeSource(t, srv).Standards()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f.Variable != tc.wantVar || f.Secret != tc.wantSec {
+				t.Fatalf("variable %v (%v), secret %v (%v); want %v, %v",
+					f.Variable, f.VariableErr, f.Secret, f.SecretErr, tc.wantVar, tc.wantSec)
+			}
+			for _, c := range []Check{
+				presenceCheck("release app variable", releaseVariable, f.Variable, f.VariableErr),
+				presenceCheck("release app secret", releaseSecret, f.Secret, f.SecretErr),
+			} {
+				if c.OK != tc.wantOK || c.Warn != tc.wantWarn || c.Unknown != tc.wantUnseen {
+					t.Errorf("%+v: want OK %v, Warn %v, Unknown %v", c, tc.wantOK, tc.wantWarn, tc.wantUnseen)
+				}
+			}
+		})
+	}
+}
+
+// A shadowing repository copy passes but is reported as a WARNING, which
+// is neither drift nor COULD NOT LOOK.
+func TestReportMarksWarnings(t *testing.T) {
+	t.Parallel()
+	r := &RepoResult{Repo: "r", Checks: []Check{
+		presenceCheck("release app secret", releaseSecret, Shadowed, nil),
+		presenceCheck("release app variable", releaseVariable, PresentOrg, nil),
+	}}
+	if r.Drifted() || len(r.Unseen()) > 0 {
+		t.Fatalf("a warning reads as drift or unseen: %+v", r.Checks)
+	}
+	out := Report([]*RepoResult{r}, "", Targets{}, "", false)
+	if !strings.Contains(out, "- "+markWarn+" release app secret — "+releaseSecret+" set on the organization, but") {
+		t.Errorf("no WARNING line:\n%s", out)
+	}
+	if !strings.Contains(out, "- "+markOK+" release app variable — "+releaseVariable+" set on the organization") {
+		t.Errorf("the org-level variable is not ok:\n%s", out)
+	}
+}
