@@ -29,6 +29,15 @@ on:
         description: Client ID of the caller's read-only drift App (its DRIFT_APP_CLIENT_ID variable).
         type: string
         required: true
+      baseline-ref:
+        description: >-
+          The blairham/.github commit the caller pins this workflow at: the
+          same full SHA as its `uses:` line. Required from any other
+          repository. github.job_workflow_sha is empty in a called workflow,
+          and github.sha is the caller's commit, which blairham/.github does
+          not have.
+        type: string
+        default: ''
     secrets:
       DRIFT_APP_PRIVATE_KEY:
         description: The drift App's private key.
@@ -44,17 +53,28 @@ jobs:
     permissions:
       contents: read
       issues: write # the one drift issue in the caller's repository
+    env:
+      # The baseline commit: the caller's baseline-ref, or this repository's
+      # own commit when blairham/.github calls itself.
+      BASELINE_REF: ${{ inputs.baseline-ref || (github.repository == 'blairham/.github' && github.sha) || '' }}
     steps:
+      - name: Resolve the baseline commit
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$BASELINE_REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::set the baseline-ref input to the full blairham/.github SHA this workflow is pinned at (got '${BASELINE_REF}')"
+            exit 2
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: caller
           persist-credentials: false
-      # This workflow's own commit, so the baseline is the one the caller
-      # pinned, not whatever main is now.
+      # The commit the caller pinned, so the baseline is that one, not
+      # whatever main is now.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: blairham/.github
-          ref: ${{ github.job_workflow_sha || github.sha }}
+          ref: ${{ env.BASELINE_REF }}
           path: baseline
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -80,7 +100,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BASELINE_SHA: ${{ github.job_workflow_sha || github.sha }}
+          BASELINE_SHA: ${{ env.BASELINE_REF }}
           REPOS: caller/${{ inputs.repos }}
           OVERRIDES: caller/${{ inputs.overrides }}
         run: |

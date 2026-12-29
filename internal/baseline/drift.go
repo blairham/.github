@@ -31,6 +31,9 @@ type Check struct {
 	// Unknown means the token could not look: the check is neither drift
 	// nor clean, and the run exits 2.
 	Unknown bool
+	// Warn marks a check that passes but holds something to tidy, such as
+	// a repository secret shadowing the organization's. It is not drift.
+	Warn bool
 }
 
 // RepoResult is everything drift found in one repository.
@@ -378,6 +381,7 @@ const (
 	markOK      = "ok"
 	markDrift   = "**DRIFT**"
 	markUnknown = "**COULD NOT LOOK**"
+	markWarn    = "**WARNING**"
 )
 
 // Report renders results as Markdown. With diffs false it is the summary an
@@ -494,6 +498,8 @@ func writeRepoSection(sb *strings.Builder, r *RepoResult, diffs bool) {
 			mark = markUnknown
 		case !c.OK:
 			mark = markDrift
+		case c.Warn:
+			mark = markWarn
 		}
 		fmt.Fprintf(sb, "- %s %s — %s\n", mark, c.Name, c.Detail)
 	}

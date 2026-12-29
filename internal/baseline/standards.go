@@ -78,10 +78,17 @@ type Presence int
 const (
 	// Unknown means the token could not look; never read it as absent.
 	Unknown Presence = iota
-	// Present means the thing exists.
+	// Present means the thing exists at the repository level.
 	Present
-	// Absent means the token could look and the thing does not exist.
+	// Absent means the token could look and the thing exists at neither
+	// level.
 	Absent
+	// PresentOrg means the organization holds it and the repository can
+	// see it: the level an organization's repositories should use.
+	PresentOrg
+	// Shadowed means both levels hold it, so the repository's copy hides
+	// the organization's: it works, but it is a copy to delete.
+	Shadowed
 )
 
 // StandardsFacts is the GitHub metadata the OSS standards compare. A field
@@ -335,7 +342,14 @@ func metadataChecks(f *StandardsFacts) []Check {
 func presenceCheck(name, what string, p Presence, err error) Check {
 	switch p {
 	case Present:
-		return Check{Name: name, OK: true, Detail: what + " set"}
+		return Check{Name: name, OK: true, Detail: what + " set on the repository"}
+	case PresentOrg:
+		return Check{Name: name, OK: true, Detail: what + " set on the organization, visible to the repository"}
+	case Shadowed:
+		return Check{
+			Name: name, OK: true, Warn: true,
+			Detail: what + " set on the organization, but a repository copy shadows it; delete the repository copy",
+		}
 	case Absent:
 		return Check{Name: name, Detail: what + " not set"}
 	}
