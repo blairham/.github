@@ -21,7 +21,6 @@ repos:
   - kind-compose
   - kind-compose-provider
   - kind-fragments
-  - localaws
   - localiam
   - plugin-registry
   - sh
@@ -43,7 +42,6 @@ oss-standards:
   - kind-compose
   - kind-compose-provider
   - kind-fragments
-  - localaws
   - localiam
   - plugin-registry
   - stack-spec
