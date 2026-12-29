@@ -23,9 +23,12 @@ import (
 )
 
 const usage = `usage:
-  baseline sync -repo NAME -dir PATH     render the baseline into a checkout
-  baseline drift [-o FILE] [-diffs FILE] compare every repo's main with the baseline
-  baseline overrides                     validate every overrides/*.yml
+  baseline sync -repo NAME -dir PATH [-overrides DIR]
+                                         render the baseline into a checkout
+  baseline drift [-o FILE] [-diffs FILE] [-repos FILE] [-overrides DIR]
+                                         compare every repo's main with the baseline
+  baseline overrides [-repos FILE] [-overrides DIR]
+                                         validate every overrides/*.yml
   baseline knobs                         list what an override may set`
 
 func main() {
@@ -82,6 +85,7 @@ func runSync(args []string) error {
 	repo := fs.String("repo", "", "repository name (overrides/<repo>.yml)")
 	dir := fs.String("dir", "", "checkout to render into")
 	root := fs.String("root", ".", "blairham/.github checkout")
+	overridesDir := fs.String("overrides", "", "directory of <repo>.yml overrides (default <root>/overrides)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -92,7 +96,7 @@ func runSync(args []string) error {
 	if err != nil {
 		return err
 	}
-	ovs, err := baseline.LoadOverrides(*root, *repo)
+	ovs, err := baseline.LoadOverridesFrom(orDefault(*overridesDir, filepath.Join(*root, "overrides")), *repo)
 	if err != nil {
 		return err
 	}
@@ -159,10 +163,16 @@ func runDrift(args []string) error {
 	runURL := fs.String("run-url", "", "link to the workflow run, for the report")
 	only := fs.String("repo", "", "check just this repository")
 	exitCode := fs.Bool("exit-code", false, "exit 1 when anything drifts")
+	reposPath := fs.String(
+		"repos",
+		"",
+		"repos.yml to check (default <root>/repos.yml); another owner's .github keeps its own",
+	)
+	overridesDir := fs.String("overrides", "", "directory of <repo>.yml overrides (default <root>/overrides)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	rf, err := loadRepos(*root, *only)
+	rf, err := loadRepos(orDefault(*reposPath, filepath.Join(*root, "repos.yml")), *only)
 	if err != nil {
 		return err
 	}
@@ -185,7 +195,10 @@ func runDrift(args []string) error {
 	if err != nil {
 		return err
 	}
-	targets := baseline.Targets{Pin: pin, Go: goLatest, OSSStandards: rf.OSSStandards}
+	targets := baseline.Targets{
+		Pin: pin, Go: goLatest, OSSStandards: rf.OSSStandards,
+		Owner: rf.Owner, OverridesDir: *overridesDir,
+	}
 	results := make([]*baseline.RepoResult, 0, len(rf.Repos))
 	for _, repo := range rf.Repos {
 		src, srcErr := baseline.NewGitHubSource(ctx, rf.Owner, repo)
@@ -232,10 +245,18 @@ func runDrift(args []string) error {
 	return nil
 }
 
-// loadRepos reads repos.yml, narrowed to one repository when only is set.
-func loadRepos(root, only string) (reposFile, error) {
+// orDefault is path, or def when path is empty.
+func orDefault(path, def string) string {
+	if path == "" {
+		return def
+	}
+	return path
+}
+
+// loadRepos reads a repos.yml, narrowed to one repository when only is set.
+func loadRepos(path, only string) (reposFile, error) {
 	var rf reposFile
-	data, err := os.ReadFile(filepath.Join(root, "repos.yml")) //nolint:gosec // the checkout's own repos.yml
+	data, err := os.ReadFile(path) //nolint:gosec // a repos.yml the caller names
 	if err != nil {
 		return rf, err
 	}
@@ -275,17 +296,26 @@ func writeReports(results []*baseline.RepoResult, sha string, t baseline.Targets
 func runOverrides(args []string) error {
 	fs := flag.NewFlagSet("overrides", flag.ContinueOnError)
 	root := fs.String("root", ".", "blairham/.github checkout")
+	reposPath := fs.String("repos", "", "repos.yml the overrides belong to (default <root>/repos.yml)")
+	overridesFlag := fs.String("overrides", "", "directory of <repo>.yml overrides (default <root>/overrides)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	matches, err := filepath.Glob(filepath.Join(*root, "overrides", "*.yml"))
+	dir := orDefault(*overridesFlag, filepath.Join(*root, "overrides"))
+	matches, err := filepath.Glob(filepath.Join(dir, "*.yml"))
 	if err != nil {
 		return err
 	}
 	if len(matches) == 0 {
+		// Another owner may have no departures at all: that is valid when
+		// it said where they would be.
+		if *overridesFlag != "" {
+			fmt.Println("no overrides")
+			return nil
+		}
 		return errors.New("no overrides/*.yml found; wrong -root?")
 	}
-	rf, err := loadRepos(*root, "")
+	rf, err := loadRepos(orDefault(*reposPath, filepath.Join(*root, "repos.yml")), "")
 	if err != nil {
 		return err
 	}
@@ -297,7 +327,7 @@ func runOverrides(args []string) error {
 		if repo != ".github" && !slices.Contains(rf.Repos, repo) {
 			errs = append(errs, fmt.Errorf("%s: %s is not in repos.yml", m, repo))
 		}
-		ovs, loadErr := baseline.LoadOverrides(*root, repo)
+		ovs, loadErr := baseline.LoadOverridesFrom(dir, repo)
 		if loadErr == nil {
 			_, loadErr = baseline.ApplyOverrides(ovs)
 		}

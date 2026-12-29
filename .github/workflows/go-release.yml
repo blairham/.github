@@ -139,7 +139,7 @@ on:
         default: ''
       release-app-client-id:
         description: >-
-          Client ID of the GitHub App that may write blairham/homebrew-tap
+          Client ID of the GitHub App that may write <tap-owner>/homebrew-tap
           (callers pass their RELEASE_APP_CLIENT_ID variable: the app their
           release-please already uses). With it and the RELEASE_APP_PRIVATE_KEY
           secret, the release mints a short-lived token for the tap alone, so
@@ -147,6 +147,14 @@ on:
           HOMEBREW_TAP_TOKEN secret, as before.
         type: string
         default: ''
+      tap-owner:
+        description: >-
+          Owner of the homebrew-tap repository the formula is pushed to, and
+          so of the release app installation the tap token is minted from.
+          An organization with its own tap and its own release app passes
+          its name.
+        type: string
+        default: blairham
       snapshot-artifact:
         description: Name of the workflow artifact a snapshot uploads dist/ as.
         type: string
@@ -396,7 +404,7 @@ jobs:
           version: ${{ inputs.goreleaser-version }}
 
       # A token for the tap alone, from the release app, scoped to
-      # contents:write on blairham/homebrew-tap and revoked when the job
+      # contents:write on <tap-owner>/homebrew-tap and revoked when the job
       # ends. It fails the release here, before anything is published, when
       # the app is not installed on the tap. Never minted for a snapshot.
       - name: Mint a homebrew-tap token from the release app
@@ -406,7 +414,7 @@ jobs:
         with:
           client-id: ${{ inputs.release-app-client-id }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: blairham
+          owner: ${{ inputs.tap-owner }}
           repositories: homebrew-tap
           permission-contents: write
 

@@ -118,3 +118,38 @@ func TestDriftHiddenSettingsExitTwo(t *testing.T) {
 		}
 	}
 }
+
+// Another owner's .github keeps its own repos.yml and overrides: loadRepos
+// reads the file it is given, owner included, and the overrides command
+// validates the directory it is given, an empty one included.
+func TestAnotherOwnersReposAndOverrides(t *testing.T) {
+	dir := t.TempDir()
+	repos := filepath.Join(dir, "repos.yml")
+	yml := "owner: example-org\nrepos:\n  - app\noss-standards:\n  - app\n"
+	if err := os.WriteFile(repos, []byte(yml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rf, err := loadRepos(repos, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rf.Owner != "example-org" || len(rf.Repos) != 1 || rf.Repos[0] != "app" {
+		t.Fatalf("loadRepos = %+v", rf)
+	}
+	ovs := filepath.Join(dir, "overrides")
+	if err := os.Mkdir(ovs, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := runOverrides([]string{"-repos", repos, "-overrides", ovs}); err != nil {
+		t.Fatalf("an empty overrides directory: %v", err)
+	}
+	// An override for a repository the file does not list is refused.
+	bad := "overrides:\n  - knob: pre-commit.go-vulncheck\n    value: false\n    reason: test\n"
+	if err := os.WriteFile(filepath.Join(ovs, "other.yml"), []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runOverrides([]string{"-repos", repos, "-overrides", ovs}); err == nil ||
+		!strings.Contains(err.Error(), "not in repos.yml") {
+		t.Fatalf("an override for an unlisted repository: %v", err)
+	}
+}

@@ -33,7 +33,9 @@ public Go repositories (the list is `repos.yml`). Two things live here:
      `vars.RELEASE_APP_CLIENT_ID`) and the `RELEASE_APP_PRIVATE_KEY` secret
      release-please already uses, so no repository needs a tap token of its
      own; `HOMEBREW_TAP_TOKEN` remains the fallback. The app must be
-     installed on homebrew-tap with Contents write.
+     installed on homebrew-tap with Contents write. `tap-owner` (default
+     `blairham`) names the tap's owner, for an organization with its own
+     tap and its own release app.
      Snapshot mode needs only `contents: read`, withholds every secret
      from GoReleaser, and uploads dist/ (plus `docker-images.tar` of every
      image it built) as a workflow artifact, output `snapshot-artifact`, so
@@ -53,6 +55,16 @@ public Go repositories (the list is `repos.yml`). Two things live here:
      (the released fork, by default), `goreleaser-ref`, or official when
      `goreleaser-version` is empty.
    - `.github/workflows/go-chart.yml` — publish and sign Helm charts.
+   - `.github/workflows/go-drift.yml` — the weekly drift check: checks out
+     this repository at the commit the caller pinned (the baseline and the
+     tool) and the caller (its `repos.yml` and `overrides/`, inputs `repos`
+     and `overrides`), reads the listed repositories through the caller's
+     own read-only drift App (`app-client-id`, secret
+     `DRIFT_APP_PRIVATE_KEY`), and keeps one drift issue in the caller.
+     `drift.yml` here calls it by local path for blairham; another owner's
+     `.github` repository (localcloud-io's) calls it pinned by SHA with its
+     own list, overrides and App, so no App of one owner reads another's
+     repositories.
    Scorecard and CodeQL are deliberately **not** reusable: they are synced
    files, because Scorecard's `publish_results` only accepts a workflow that
    runs in the repository it grades.
@@ -74,6 +86,9 @@ bump in every caller (one PR per repository: the `blairham-github` group).
 
 ```sh
 make sync REPO=k8s-controller-kit DIR=../k8s-controller-kit-baseline  # render into a checkout
+# another owner: its own .github holds repos.yml and overrides/
+go run ./cmd/baseline sync -repo localcloud -dir ../../localcloud/localcloud -overrides ../../localcloud/.github/overrides
+go run ./cmd/baseline drift -repos ../../localcloud/.github/repos.yml -overrides ../../localcloud/.github/overrides
 make drift                                                           # read-only report, all repos
 go run ./cmd/baseline knobs                                          # what an override may set
 go run ./cmd/baseline overrides                                      # validate overrides/*.yml
