@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -117,6 +118,26 @@ type Targets struct {
 	// OSSStandards names the repositories (repos.yml `oss-standards:`) that
 	// are also held to the OSS standards (standards.go).
 	OSSStandards []string
+	// Owner is the account the repositories belong to (repos.yml
+	// `owner:`), which the README badges name. Empty means "blairham".
+	Owner string
+	// OverridesDir holds overrides/<repo>.yml for these repositories.
+	// Empty means the overrides directory under root.
+	OverridesDir string
+}
+
+func (t Targets) owner() string {
+	if t.Owner == "" {
+		return "blairham"
+	}
+	return t.Owner
+}
+
+func (t Targets) overridesDir(root string) string {
+	if t.OverridesDir == "" {
+		return filepath.Join(root, "overrides")
+	}
+	return t.OverridesDir
 }
 
 // Pin is the blairham/.github release callers must pin: its latest tag and
@@ -135,7 +156,7 @@ func CheckRepo(root, repo string, src Source, groups []Group, t Targets) *RepoRe
 	if gs, ok := src.(*GitHubSource); ok {
 		r.Commit = gs.Commit
 	}
-	ovs, err := LoadOverrides(root, repo)
+	ovs, err := LoadOverridesFrom(t.overridesDir(root), repo)
 	if err != nil {
 		r.Err = err
 		return r
@@ -193,7 +214,7 @@ func CheckRepo(root, repo string, src Source, groups []Group, t Targets) *RepoRe
 		} else {
 			factsErr = errors.New("this source has no repository metadata to read")
 		}
-		r.Checks = append(r.Checks, standardsChecks(repo, src, facts, factsErr, settings)...)
+		r.Checks = append(r.Checks, standardsChecks(t.owner(), repo, src, facts, factsErr, settings)...)
 	}
 	return r
 }

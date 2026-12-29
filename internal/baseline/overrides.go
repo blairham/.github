@@ -82,7 +82,15 @@ func ParseOverrides(data []byte) ([]Override, error) {
 // LoadOverrides reads overrides/<repo>.yml under root. A missing file means
 // the repository takes the baseline unchanged.
 func LoadOverrides(root, repo string) ([]Override, error) {
-	path := filepath.Join(root, "overrides", repo+".yml")
+	return LoadOverridesFrom(filepath.Join(root, "overrides"), repo)
+}
+
+// LoadOverridesFrom reads <dir>/<repo>.yml, for repositories whose
+// overrides live outside this checkout (another owner's .github
+// repository). A missing file means the repository takes the baseline
+// unchanged.
+func LoadOverridesFrom(dir, repo string) ([]Override, error) {
+	path := filepath.Join(dir, repo+".yml")
 	data, err := os.ReadFile(path) //nolint:gosec // a path under the checkout, built from a repo name
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil

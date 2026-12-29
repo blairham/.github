@@ -23,6 +23,36 @@ const goodReadme = "# r\n\n" +
 	"## How it runs\n\n## The independence rule\n\n## Documentation\n\n### Known gaps\n\n" +
 	"## Tests\n\n## Contributing\n\n## Security\n\n## License\n"
 
+// The badge row names the repository's own owner: another owner's README
+// passes with its badges, and fails with blairham's.
+func TestBadgeRowNamesTheOwner(t *testing.T) {
+	other := strings.ReplaceAll(goodReadme, "blairham/r", "example-org/r")
+	if other == goodReadme {
+		t.Fatal("the fixture names no blairham/r badge to rewrite")
+	}
+	if c := badgeRowCheck("example-org", "r", other); !c.OK {
+		t.Errorf("example-org's own badges: %s", c.Detail)
+	}
+	if c := badgeRowCheck("example-org", "r", goodReadme); c.OK {
+		t.Error("blairham's badges passed for an example-org repository")
+	}
+	if c := badgeRowCheck("blairham", "r", other); c.OK {
+		t.Error("example-org's badges passed for a blairham repository")
+	}
+}
+
+// Targets default to blairham and the checkout's overrides directory.
+func TestTargetsDefaults(t *testing.T) {
+	var zero Targets
+	if zero.owner() != "blairham" || zero.overridesDir("/x") != "/x/overrides" {
+		t.Errorf("defaults: owner %q, overrides %q", zero.owner(), zero.overridesDir("/x"))
+	}
+	set := Targets{Owner: "example-org", OverridesDir: "/y/overrides"}
+	if set.owner() != "example-org" || set.overridesDir("/x") != "/y/overrides" {
+		t.Errorf("set: owner %q, overrides %q", set.owner(), set.overridesDir("/x"))
+	}
+}
+
 // goodTree meets every OSS standard on the tree.
 func goodTree() memSource {
 	m := memSource{
@@ -56,7 +86,7 @@ func ossRuleset(extra bool) *RepoSettings {
 
 func TestStandardsChecksClean(t *testing.T) {
 	t.Parallel()
-	checks := standardsChecks("r", goodTree(), goodFacts(), nil, ossRuleset(true))
+	checks := standardsChecks("blairham", "r", goodTree(), goodFacts(), nil, ossRuleset(true))
 	if f := failing(checks); len(f) != 0 {
 		t.Fatalf("a repository meeting every standard fails: %v", f)
 	}
@@ -203,7 +233,7 @@ func TestStandardsChecksFlagEachDeviation(t *testing.T) {
 		if facts == nil {
 			facts = goodFacts()
 		}
-		f := failing(standardsChecks("r", src, facts, nil, ossRuleset(true)))
+		f := failing(standardsChecks("blairham", "r", src, facts, nil, ossRuleset(true)))
 		if len(f) != 1 || !strings.Contains(f[tc.check], tc.want) {
 			t.Errorf("%s: failing %v; want only %q containing %q", name, f, tc.check, tc.want)
 		}
@@ -211,7 +241,14 @@ func TestStandardsChecksFlagEachDeviation(t *testing.T) {
 
 	// No README fails both README checks, and nothing else.
 	f := failing(
-		standardsChecks("r", tree(func(m memSource) { delete(m, "README.md") }), goodFacts(), nil, ossRuleset(true)),
+		standardsChecks(
+			"blairham",
+			"r",
+			tree(func(m memSource) { delete(m, "README.md") }),
+			goodFacts(),
+			nil,
+			ossRuleset(true),
+		),
 	)
 	if len(f) != 2 || !strings.Contains(f["README badge row"], "missing") ||
 		!strings.Contains(f["README sections"], "missing") {
@@ -221,13 +258,13 @@ func TestStandardsChecksFlagEachDeviation(t *testing.T) {
 
 func TestStandardsUnattributed(t *testing.T) {
 	t.Parallel()
-	f := failing(standardsChecks("r", goodTree(), goodFacts(), nil, ossRuleset(false)))
+	f := failing(standardsChecks("blairham", "r", goodTree(), goodFacts(), nil, ossRuleset(false)))
 	if len(f) != 1 || f["ruleset: extra approval for unattributed changes"] == "" {
 		t.Fatalf("failing %v; want only the unattributed-changes rule", f)
 	}
 	// Settings that could not be read add no ruleset check, rather than a
 	// clean one.
-	for _, c := range standardsChecks("r", goodTree(), goodFacts(), nil, nil) {
+	for _, c := range standardsChecks("blairham", "r", goodTree(), goodFacts(), nil, nil) {
 		if strings.HasPrefix(c.Name, "ruleset:") {
 			t.Fatalf("a ruleset check without settings: %+v", c)
 		}
@@ -243,7 +280,7 @@ func TestStandardsUnknownIsNotDrift(t *testing.T) {
 	facts.Secret = Unknown
 	facts.ActionsErr = errors.New("403")
 	facts.LabelsErr = errors.New("403")
-	r := &RepoResult{Repo: "r", Checks: standardsChecks("r", goodTree(), facts, nil, ossRuleset(true))}
+	r := &RepoResult{Repo: "r", Checks: standardsChecks("blairham", "r", goodTree(), facts, nil, ossRuleset(true))}
 	if r.Drifted() {
 		t.Fatalf("unknown checks read as drift: %v", failing(r.Checks))
 	}
@@ -264,7 +301,7 @@ func TestStandardsUnknownIsNotDrift(t *testing.T) {
 	}
 
 	// Metadata that could not be read at all is one COULD NOT LOOK.
-	r = &RepoResult{Repo: "r", Checks: standardsChecks("r", goodTree(), nil, errors.New("boom"), nil)}
+	r = &RepoResult{Repo: "r", Checks: standardsChecks("blairham", "r", goodTree(), nil, errors.New("boom"), nil)}
 	if r.Drifted() || len(r.Unseen()) != 1 {
 		t.Fatalf("drifted %v, unseen %v", r.Drifted(), r.Unseen())
 	}

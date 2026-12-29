@@ -51,17 +51,19 @@ const (
 // badge is one entry of the README's badge row: what it is called in a
 // report, and a pattern its image URL matches for a given repository.
 type badge struct {
-	name    string
-	pattern string // {repo} is the repository name, quoted for a regexp
+	name string
+	// {owner} and {repo} are the repository's owner and name, quoted for
+	// a regexp.
+	pattern string
 }
 
 // badges is the row, in order.
 var badges = []badge{
-	{"CI", `github\.com/blairham/{repo}/actions/workflows/ci\.yml/badge\.svg`},
-	{"CodeQL", `github\.com/blairham/{repo}/actions/workflows/codeql\.yml/badge\.svg`},
-	{"OpenSSF Scorecard", `api\.securityscorecards\.dev/projects/github\.com/blairham/{repo}/badge`},
-	{"Go Reference", `pkg\.go\.dev/badge/github\.com/blairham/{repo}[/.]`},
-	{"Go version", `img\.shields\.io/github/go-mod/go-version/blairham/{repo}\b`},
+	{"CI", `github\.com/{owner}/{repo}/actions/workflows/ci\.yml/badge\.svg`},
+	{"CodeQL", `github\.com/{owner}/{repo}/actions/workflows/codeql\.yml/badge\.svg`},
+	{"OpenSSF Scorecard", `api\.securityscorecards\.dev/projects/github\.com/{owner}/{repo}/badge`},
+	{"Go Reference", `pkg\.go\.dev/badge/github\.com/{owner}/{repo}[/.]`},
+	{"Go version", `img\.shields\.io/github/go-mod/go-version/{owner}/{repo}\b`},
 	{"License", `img\.shields\.io/badge/license-Apache--2\.0`},
 }
 
@@ -106,7 +108,9 @@ type StandardsSource interface {
 
 // standardsChecks are the OSS checks on the tree, and on the metadata and
 // settings when they could be read (nil when not).
-func standardsChecks(repo string, src Source, facts *StandardsFacts, factsErr error, settings *RepoSettings) []Check {
+func standardsChecks(
+	owner, repo string, src Source, facts *StandardsFacts, factsErr error, settings *RepoSettings,
+) []Check {
 	read := func(p string) (string, bool) {
 		b, err := src.ReadFile(p)
 		return string(b), err == nil
@@ -118,7 +122,7 @@ func standardsChecks(repo string, src Source, facts *StandardsFacts, factsErr er
 		docsReferenceCheck(src),
 	}
 	readme, _ := read("README.md")
-	checks = append(checks, badgeRowCheck(repo, readme), readmeSectionsCheck(readme))
+	checks = append(checks, badgeRowCheck(owner, repo, readme), readmeSectionsCheck(readme))
 	if factsErr != nil {
 		return append(checks, Check{Name: "repository metadata", Unknown: true, Detail: factsErr.Error()})
 	}
@@ -208,7 +212,7 @@ func docsReferenceCheck(src Source) Check {
 
 // badgeRowCheck: the six badges, in order, before the first section, and no
 // Release badge.
-func badgeRowCheck(repo, readme string) Check {
+func badgeRowCheck(owner, repo, readme string) Check {
 	const name = "README badge row"
 	if readme == "" {
 		return Check{Name: name, Detail: "README.md missing or empty"}
@@ -223,7 +227,10 @@ func badgeRowCheck(repo, readme string) Check {
 	at := 0
 	var names []string
 	for _, b := range badges {
-		re := regexp.MustCompile(strings.ReplaceAll(b.pattern, "{repo}", regexp.QuoteMeta(repo)))
+		re := regexp.MustCompile(strings.NewReplacer(
+			"{owner}", regexp.QuoteMeta(owner),
+			"{repo}", regexp.QuoteMeta(repo),
+		).Replace(b.pattern))
 		loc := re.FindStringIndex(head[at:])
 		if loc == nil {
 			if re.MatchString(head) {
