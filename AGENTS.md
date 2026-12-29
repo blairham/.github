@@ -64,11 +64,12 @@ public Go repositories (the list is `repos.yml`). Two things live here:
      `drift.yml` here calls it by local path for blairham; another owner's
      `.github` repository (localcloud-io's) calls it pinned by SHA with its
      own list, overrides and App, so no App of one owner reads another's
-     repositories. Such a caller must also pass `baseline-ref`, the same
-     full SHA as its `uses:` pin: in a called workflow
-     `github.job_workflow_sha` is empty and `github.sha` is the caller's
-     commit, so the workflow cannot find its own commit, and it fails
-     rather than guess.
+     repositories. In a called workflow `github.job_workflow_sha` is empty
+     and `github.sha` is the caller's commit, so the workflow reads its own
+     commit from the caller's `.github/workflows` (the one full SHA they
+     pin go-drift.yml at, the line Renovate bumps), or from the optional
+     `baseline-ref` input, and fails rather than guess when neither gives
+     exactly one SHA.
    Scorecard and CodeQL are deliberately **not** reusable: they are synced
    files, because Scorecard's `publish_results` only accepts a workflow that
    runs in the repository it grades.

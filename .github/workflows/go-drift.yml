@@ -31,9 +31,10 @@ on:
         required: true
       baseline-ref:
         description: >-
-          The blairham/.github commit the caller pins this workflow at: the
-          same full SHA as its `uses:` line. Required from any other
-          repository. github.job_workflow_sha is empty in a called workflow,
+          The blairham/.github commit the caller pins this workflow at.
+          Optional: by default it is read from the caller's own
+          .github/workflows, which must then pin go-drift.yml at exactly one
+          full SHA. github.job_workflow_sha is empty in a called workflow,
           and github.sha is the caller's commit, which blairham/.github does
           not have.
         type: string
@@ -53,28 +54,39 @@ jobs:
     permissions:
       contents: read
       issues: write # the one drift issue in the caller's repository
-    env:
-      # The baseline commit: the caller's baseline-ref, or this repository's
-      # own commit when blairham/.github calls itself.
-      BASELINE_REF: ${{ inputs.baseline-ref || (github.repository == 'blairham/.github' && github.sha) || '' }}
     steps:
-      - name: Resolve the baseline commit
-        run: |
-          set -euo pipefail
-          if ! printf '%s' "$BASELINE_REF" | grep -Eq '^[0-9a-f]{40}$'; then
-            echo "::error::set the baseline-ref input to the full blairham/.github SHA this workflow is pinned at (got '${BASELINE_REF}')"
-            exit 2
-          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: caller
           persist-credentials: false
       # The commit the caller pinned, so the baseline is that one, not
-      # whatever main is now.
+      # whatever main is now: the baseline-ref input; else this repository's
+      # own commit when blairham/.github calls itself; else the one SHA the
+      # caller's workflows pin go-drift.yml at, which is the line Renovate
+      # bumps, so nothing has to be kept equal by hand.
+      - name: Resolve the baseline commit
+        id: baseline
+        env:
+          INPUT_REF: ${{ inputs.baseline-ref }}
+        run: |
+          set -euo pipefail
+          ref="$INPUT_REF"
+          if [ -z "$ref" ] && [ "$GITHUB_REPOSITORY" = blairham/.github ]; then ref="$GITHUB_SHA"; fi
+          if [ -z "$ref" ]; then
+            pins="$(grep -rhoE 'blairham/\.github/\.github/workflows/go-drift\.yml@[0-9a-f]{40}' caller/.github/workflows \
+              | cut -d@ -f2 | sort -u || true)"
+            if [ "$(printf '%s' "$pins" | grep -c .)" = 1 ]; then ref="$pins"; fi
+          fi
+          if ! printf '%s' "$ref" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::cannot tell which blairham/.github commit this workflow is pinned at: pin go-drift.yml by one full SHA in .github/workflows, or pass baseline-ref (found '${ref}')"
+            exit 2
+          fi
+          echo "baseline commit $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: blairham/.github
-          ref: ${{ env.BASELINE_REF }}
+          ref: ${{ steps.baseline.outputs.ref }}
           path: baseline
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -100,7 +112,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BASELINE_SHA: ${{ env.BASELINE_REF }}
+          BASELINE_SHA: ${{ steps.baseline.outputs.ref }}
           REPOS: caller/${{ inputs.repos }}
           OVERRIDES: caller/${{ inputs.overrides }}
         run: |
