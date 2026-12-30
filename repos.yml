@@ -16,7 +16,6 @@ repos:
   - k8s-controller-kit
   - k8s-rigging
   - kafka-access-controller
-  - kind-aws
   - kind-compose
   - kind-fragments
   - localiam
@@ -35,7 +34,6 @@ oss-standards:
   - cluster-providers
   - compose-rigging
   - k8s-rigging
-  - kind-aws
   - kind-compose
   - kind-fragments
   - localiam
